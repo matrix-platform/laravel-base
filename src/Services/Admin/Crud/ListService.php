@@ -101,7 +101,7 @@ class ListService extends CrudService {
         $rowActions = $this->permitted($this->traceable($this->rowActions), $prefix);
         $rows = $this->rows($query, $pool->columns, $rowActions, $enable, $disable);
         $columns = $arrangeable ? array_values(array_filter($pool->columns, fn (Column $column): bool => $column->name !== $enable && $column->name !== $disable)) : $pool->columns;
-        $data = $context->toArray();
+        $data = [...$this->params, ...$context->toArray()];
 
         return [
             'title' => $this->title(),

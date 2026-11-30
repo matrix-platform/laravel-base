@@ -378,6 +378,15 @@ class CrudServiceTest extends FeatureTestCase {
         $this->assertInstanceOf(stdClass::class, $context);
     }
 
+    public function test_the_list_context_carries_every_route_parameter_for_nested_row_actions(): void {
+        $widget = Widget::forceCreate(['title' => 'Alpha']);
+
+        $context = (new ListService(Trinket::class))->params(['realm_id' => '7', 'widget_id' => strval($widget->id)])->columns(['label'])->list([])['context'];
+
+        $this->assertSame('7', $context['realm_id']);
+        $this->assertEquals($widget->id, $context['widget_id']);
+    }
+
     public function test_a_hidden_attribute_never_reaches_the_editor(): void {
         $widget = Widget::forceCreate(['title' => 'Alpha', 'secret' => 'classified']);
 
