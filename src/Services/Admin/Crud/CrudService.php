@@ -484,7 +484,7 @@ abstract class CrudService {
             'locked' => $column->locked,
             'op' => $column->op,
             'options' => $column->options?->options($record),
-            'path' => $column->path,
+            'path' => $column->path === null || app(AdminPermission::class)->linkable($column->path) ? $column->path : null,
             'placeholder' => $column->placeholder,
             'props' => $column->props,
             'remark' => $column->remark,

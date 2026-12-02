@@ -264,6 +264,40 @@ class AdminPermissionTest extends FeatureTestCase {
         $this->assertNull($this->permission(User::ROOT)->getCurrentMenu());
     }
 
+    public function test_denied_groups_list_every_group_the_user_cannot_reach(): void {
+        $this->useMenuFixtures('authority tabbed');
+        $this->grantUser(self::REGULAR, ['user' => ['query' => true], 'widget' => ['query' => true], 'widget/{widget_id}/part' => ['query' => true]]);
+
+        $denied = $this->permission(self::REGULAR)->getDeniedGroups();
+
+        $this->assertContains('group', $denied);
+        $this->assertContains('widget/{widget_id}/note', $denied);
+        $this->assertNotContains('user', $denied);
+        $this->assertNotContains('widget/{widget_id}/part', $denied);
+        $this->assertNotContains('user/insert', $denied);
+        $this->assertNotContains('preference', $denied);
+    }
+
+    public function test_an_admin_is_only_denied_the_system_groups(): void {
+        $this->useMenuFixtures('authority tabbed');
+
+        $this->assertSame(['console'], $this->permission(self::ADMIN)->getDeniedGroups());
+        $this->assertSame([], $this->permission(User::ROOT)->getDeniedGroups());
+    }
+
+    public function test_a_link_to_a_denied_group_is_not_linkable_whatever_the_parameter_names(): void {
+        $this->useMenuFixtures('authority tabbed');
+        $this->grantUser(self::REGULAR, ['widget' => ['query' => true], 'widget/{widget_id}/part' => ['query' => true]]);
+
+        $permission = $this->permission(self::REGULAR);
+
+        $this->assertFalse($permission->linkable('widget/{id}/note'));
+        $this->assertFalse($permission->linkable('group?role={id}'));
+        $this->assertTrue($permission->linkable('widget/{id}/part'));
+        $this->assertTrue($permission->linkable('widget'));
+        $this->assertTrue($permission->linkable('somewhere/else'));
+    }
+
     public function test_menu_nodes_only_carry_the_ranked_entries(): void {
         $nodes = $this->permission(User::ROOT)->getMenuNodes();
 

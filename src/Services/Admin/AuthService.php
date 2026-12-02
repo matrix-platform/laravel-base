@@ -135,11 +135,12 @@ class AuthService {
     }
 
     /**
-     * @return array{nodes: array<string, array<string, mixed>>, profile: ?User, max_upload_size: int}
+     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int}
      */
     public function profile(?User $user): array {
         return [
             'nodes' => $user === null ? [] : app(AdminPermission::class)->getMenuNodes(),
+            'denied' => $user === null ? [] : app(AdminPermission::class)->getDeniedGroups(),
             'profile' => $user?->makeHidden('permissions'),
             'max_upload_size' => app(FileService::class)->maxUploadSize()
         ];

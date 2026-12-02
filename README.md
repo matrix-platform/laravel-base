@@ -777,7 +777,7 @@ class CityController extends CrudController {
 | 節點 | tag | 用途 | 子資源權限 |
 |---|---|---|---|
 | `city/staged/{key}` | `insert` | 新增頁:子表單欄位、可否排序、標題 | `insert` |
-| `city/{id}/staged/{key}` | `update` | 編輯頁:同上,另加所有既有子列 | `insert`、`update`、`delete` 任一 |
+| `city/{id}/staged/{key}` | `query` | 編輯頁:同上,另加所有既有子列 | `query`、`insert`、`update`、`delete` 任一 |
 | `city/staged/{key}/validate` | `insert` | 新增頁:驗一列,不寫入 | `insert` |
 | `city/{id}/staged/{key}/validate` | `update` | 編輯頁:驗一列,不寫入 | 新增列 `insert`,既有列 `update` |
 
@@ -1090,7 +1090,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/auth/passkey/options` | 匿名（有節流） |
 | POST | `admin/auth/passkey/login` | 匿名（有節流） |
 | POST | `admin/auth/passwd` | 登入 |
-| POST | `admin/auth/profile` | 匿名可呼叫,有登入時帶身分(未登入回 `nodes: []`、`profile: null`) |
+| POST | `admin/auth/profile` | 匿名可呼叫,有登入時帶身分(未登入回 `nodes: []`、`denied: []`、`profile: null`)。`denied` 是帳號無權限的 group 節點路徑(含沒有 `ranking`、不進選單的頁籤節點),前端用來隱藏頁籤;不在清單內視為可用 |
 | POST | `admin/i18n/get` | **匿名** |
 | POST | `admin/file/upload` | 登入 |
 | POST | `admin/file/update` | 登入 |
@@ -1970,7 +1970,7 @@ php artisan matrix:clear-resource-cache
 | **匯出回應的 `columns[]` 不含 `op` / `sortable` / `options`** | 前端要知道能篩什麼,必須先呼叫清單端點 |
 | **`base_city_area.ranking` 與 `base_ranking` 序列不同量級** | 後台第一次拖曳排序就會把整組重編 |
 | **巢狀資源的父層鏈驗證用的是父層 model 的預設查詢** | 每個請求對路由上的每一層父層各多一次查詢(`admin/page/{page_id}/block/{block_id}/item` 多兩次)。父層被軟刪除或被自己的 global scope 排除時,底下的子資料在後台整組變成 404;要讓後台操作這種父層底下的資料,得在父層 model 調整 scope,或改用 standalone 並自己加條件。`admin/page/999/block/31/item` 這種祖父層對不上的網址也回 404,不會再顯示網址與麵包屑不符的資料 |
-| **`count()` 的鑽取路徑只把最後一個佔位符換成 `{id}`** | `ColumnResolver::path()` 推導出前綴後會經過 `Subject::generic()`,它只替換**最後一個**佔位符:一層巢狀是 `city/{id}/area`,兩層是 `page/{page_id}/block/{id}/item`。前端是拿**那一列**去填佔位符的,而列本身帶著自己的外鍵(`page_id`)與 `id`,所以具名佔位符填得滿,兩層以上也不必自己寫。推導不出來時(選單沒有對應節點)`path` 是 `null`;不要連結就寫 `'path' => false`(送出空字串,前端不畫連結;直接寫 `''` 也可以);要指定別的路徑,在 `$lists` 用陣列語法明寫 `path`,明寫的值直接送出,不經過 `generic()` 也不查 `Menus::has()`,代價是這個字串與路由、選單三處必須人工保持一致,寫錯的症狀是點數字連到 404 |
+| **`count()` 的鑽取路徑只把最後一個佔位符換成 `{id}`** | `ColumnResolver::path()` 推導出前綴後會經過 `Subject::generic()`,它只替換**最後一個**佔位符:一層巢狀是 `city/{id}/area`,兩層是 `page/{page_id}/block/{id}/item`。前端是拿**那一列**去填佔位符的,而列本身帶著自己的外鍵(`page_id`)與 `id`,所以具名佔位符填得滿,兩層以上也不必自己寫。推導不出來時(選單沒有對應節點)`path` 是 `null`;不要連結就寫 `'path' => false`(送出空字串,前端不畫連結;直接寫 `''` 也可以);要指定別的路徑,在 `$lists` 用陣列語法明寫 `path`,明寫的值直接送出,不經過 `generic()` 也不查 `Menus::has()`,代價是這個字串與路由、選單三處必須人工保持一致,寫錯的症狀是點數字連到 404。帳號沒有 `path` 所指 group 節點的權限時(忽略 query string 與佔位符名稱比對),送出的 `path` 也是 `null`,前端就只顯示純數字 |
 | **自我參照的樹,巢狀資源必須掛在與關聯名同名的路由段下** | `count(children)` 的鑽取路徑是這樣推出來的:`Subject::path()` 遇到自我參照會停在 alias(`menu`),引擎改用關聯名 `children` 去選單裡找 `menu/{任意參數}/children`,找到才有 `path`。掛成別的名字(例如 `menu/{parent_id}/sub`)不會壞,但 `path` 會是 `null`,前端的數字就點不進去。`admin/menu` 只列頂層,子層一律走 `admin/menu/{parent_id}/children`,每一層都回到同一個 pattern,深度不限 |
 
 #### 資料寫入與稽核

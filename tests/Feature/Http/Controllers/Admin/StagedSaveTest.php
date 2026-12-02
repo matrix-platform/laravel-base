@@ -323,6 +323,20 @@ class StagedSaveTest extends FeatureTestCase {
             ->assertJsonPath('success', true);
     }
 
+    public function test_a_query_only_child_permission_cannot_write_any_change(): void {
+        $widget = $this->widget('Alpha');
+        $trinket = $this->trinket($widget, 'kept', 1);
+        $token = $this->regular(['widget' => ['update' => true], 'widget/{widget_id}/trinket' => ['query' => true]]);
+
+        foreach ([['delete' => [$trinket->id]], ['rows' => [['label' => 'added', 'amount' => '1']]], ['rows' => [['id' => $trinket->id, 'label' => 'changed', 'amount' => '1']]]] as $change) {
+            $this->admin("admin/widget/{$widget->id}/update", $this->parent('Beta', ['trinkets' => $change]), $token)
+                ->assertJson(['success' => false, 'code' => 403, 'error' => 'permission-denied']);
+        }
+
+        $this->assertSame('Alpha', $widget->fresh()?->title);
+        $this->assertSame(['kept'], $this->labels($widget));
+    }
+
     public function test_reordering_needs_the_child_update_permission(): void {
         $widget = $this->widget('Alpha');
         $first = $this->trinket($widget, 'first', 1);

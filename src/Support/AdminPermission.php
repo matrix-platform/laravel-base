@@ -19,6 +19,11 @@ class AdminPermission {
 
     private bool $resolved = false;
 
+    /**
+     * @var list<string>|null
+     */
+    private ?array $shut = null;
+
     public function __construct(private User $user, private Menus $menus) {
         $this->level = AdminLevel::of($user->id);
     }
@@ -30,6 +35,23 @@ class AdminPermission {
         }
 
         return $this->current;
+    }
+
+    /**
+     * Group nodes (tabs and list links included) the user cannot reach.
+     *
+     * @return list<string>
+     */
+    public function getDeniedGroups(): array {
+        $paths = [];
+
+        foreach ($this->menus->nodes() as $path => $menu) {
+            if ($menu->group && $menu->tag !== null && $this->denied($menu->path, $menu->tag)) {
+                $paths[] = $path;
+            }
+        }
+
+        return $paths;
     }
 
     /**
@@ -55,6 +77,18 @@ class AdminPermission {
         }
 
         return $nodes;
+    }
+
+    /**
+     * Whether a link path (query string and parameter names ignored) leads to a group the user cannot reach.
+     * A path that matches no group node is treated as reachable.
+     */
+    public function linkable(string $path): bool {
+        if ($this->shut === null) {
+            $this->shut = array_map($this->shape(...), $this->getDeniedGroups());
+        }
+
+        return !in_array($this->shape($path), $this->shut, true);
     }
 
     public function permits(string $path, string $tag): bool {
@@ -117,6 +151,12 @@ class AdminPermission {
         $menu = $this->menus->node(substr($uri, strlen($prefix)));
 
         return $menu !== null && $this->reachable($menu) ? $menu : null;
+    }
+
+    private function shape(string $path): string {
+        $shaped = preg_replace('/\{\w+\}/', '{}', explode('?', $path)[0]);
+
+        return is_string($shaped) ? $shaped : $path;
     }
 
 }

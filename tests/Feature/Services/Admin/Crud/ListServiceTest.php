@@ -8,6 +8,8 @@ use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Declarations\Definitions;
 use MatrixPlatform\Services\Admin\Crud\ListService;
 use MatrixPlatform\Services\Admin\Crud\Operation;
+use MatrixPlatform\Support\Actor;
+use MatrixPlatform\Support\AdminPermission;
 use MatrixPlatform\Support\Metadata;
 use MatrixPlatform\Support\MetadataRegistry;
 use Tests\Factories\UserFactory;
@@ -23,6 +25,25 @@ class ListServiceTest extends FeatureTestCase {
         parent::setUp();
 
         $this->actAsRoot();
+    }
+
+    public function test_a_column_path_is_withheld_when_the_account_cannot_reach_its_group(): void {
+        $this->useMenuFixtures('tabbed');
+        $this->arrangeable();
+        $this->widget('Alpha');
+
+        $paths = function (array $permissions): array {
+            app()->forgetInstance(Actor::class);
+            app()->forgetInstance(AdminPermission::class);
+            actor()->setUser(UserFactory::new()->createOne(['id' => 2000 + count($permissions), 'permissions' => $permissions]));
+
+            $columns = (new ListService(Widget::class))->standalone(true)->columns([['name' => 'title', 'path' => 'widget/{id}/note'], ['name' => 'id', 'path' => 'widget/{id}/part']])->sorting(['title'])->list([])['columns'];
+
+            return array_column($columns, 'path', 'name');
+        };
+
+        $this->assertSame(['title' => null, 'id' => 'widget/{id}/part'], $paths(['widget' => ['query' => true], 'widget/{widget_id}/part' => ['query' => true]]));
+        $this->assertSame(['title' => 'widget/{id}/note', 'id' => 'widget/{id}/part'], $paths(['widget' => ['query' => true], 'widget/{widget_id}/part' => ['query' => true], 'widget/{widget_id}/note' => ['query' => true]]));
     }
 
     private function arrangeable(): void {

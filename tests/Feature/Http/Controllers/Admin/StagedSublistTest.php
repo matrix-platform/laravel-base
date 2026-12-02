@@ -310,16 +310,34 @@ class StagedSublistTest extends FeatureTestCase {
             ->assertJsonPath('success', true);
     }
 
-    public function test_the_edit_form_needs_a_child_write_permission_but_not_query(): void {
+    public function test_the_edit_form_needs_a_child_permission_and_query_is_enough(): void {
         $widget = $this->widget('Alpha');
         $uri = "admin/widget/{$widget->id}/staged/trinkets";
 
-        $this->admin($uri, [], $this->regular(['widget' => ['update' => true], 'widget/{widget_id}/trinket' => ['query' => true]]))
+        $this->admin($uri, [], $this->regular(['widget' => ['update' => true]]))
             ->assertJson(['success' => false, 'code' => 403, 'error' => 'permission-denied']);
 
-        $this->admin($uri, [], $this->regular(['widget' => ['update' => true], 'widget/{widget_id}/trinket' => ['delete' => true]], 2001))
+        $this->admin($uri, [], $this->regular(['widget' => ['update' => true], 'widget/{widget_id}/trinket' => ['query' => true]], 2001))
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.list.columns.0.name', 'label');
+
+        $this->admin($uri, [], $this->regular(['widget' => ['update' => true], 'widget/{widget_id}/trinket' => ['delete' => true]], 2002))
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.list.columns.0.name', 'label');
+    }
+
+    public function test_a_query_only_account_can_read_the_edit_form_but_not_validate_a_row(): void {
+        $widget = $this->widget('Alpha');
+        $token = $this->regular(['widget' => ['update' => true], 'widget/{widget_id}/trinket' => ['query' => true]]);
+
+        $this->admin("admin/widget/{$widget->id}/staged/trinkets", [], $token)
+            ->assertJsonPath('success', true);
+
+        $this->admin("admin/widget/{$widget->id}/staged/trinkets/validate", ['data' => ['label' => 'fresh', 'amount' => '5']], $token)
+            ->assertJson(['success' => false, 'code' => 403, 'error' => 'permission-denied']);
+
+        $this->admin("admin/widget/{$widget->id}/staged/trinkets/validate", ['id' => 1, 'data' => ['label' => 'fresh', 'amount' => '5']], $token)
+            ->assertJson(['success' => false, 'code' => 403, 'error' => 'permission-denied']);
     }
 
     public function test_the_new_form_needs_the_child_insert_permission(): void {

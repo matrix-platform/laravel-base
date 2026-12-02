@@ -633,6 +633,18 @@ class AuthControllerTest extends FeatureTestCase {
         $this->assertIsInt($this->postJson('admin/auth/profile')->json('data.max_upload_size'));
     }
 
+    public function test_the_profile_lists_the_groups_the_account_cannot_reach(): void {
+        $this->useMenuFixtures('authority');
+
+        $this->user(['id' => 2000, 'permissions' => ['user' => ['query' => true]]]);
+
+        $response = $this->withToken(strval($this->login()->json('data.token')))->postJson('admin/auth/profile');
+        $denied = $response->json('data.denied');
+
+        $this->assertContains('group', $denied);
+        $this->assertNotContains('user', $denied);
+    }
+
     public function test_a_captcha_token_is_burned_even_when_the_answer_is_wrong(): void {
         config(['matrix.admin-captcha-provider' => 'captcha-image']);
 

@@ -41,7 +41,7 @@ trait StagesChildren {
         [$child, $prefix, $foreign] = $this->stagedChild($request);
         $parent = $this->stagedParent($request);
 
-        $this->stagedPermits($child, $prefix, 'insert', 'update', 'delete');
+        $this->stagedPermits($child, $prefix, 'query', 'insert', 'update', 'delete');
 
         $id = $this->optionalString($request, 'id');
         $updater = $child->onUpdate($this->stagedPrepare(new UpdateService($child->instance()::class), $prefix, $request, $foreign, $parent));
