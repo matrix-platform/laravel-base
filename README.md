@@ -1076,7 +1076,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 
 `POST encryption-key` 是唯一**不在任何前綴底下**的端點:三組 API 共用同一個金鑰圈,而它是拿公鑰的地方,所以它不能落在任何一組的加密範圍裡——沒有公鑰就沒有信封,拿公鑰的請求自己不可能是信封。它同時也宣告了 `#[Action(encrypted: false)]`,所以「它是明文」是寫下來的事實,不是靠它剛好落在所有前綴之外推論出來的。
 
-`GET api/files/{path}` 不需要身分、不走信封,直接回 302(公開上傳檔案)、200(串流,drive-linked 檔案)或 404(私有/不存在/實體檔遺失)。`GET admin/drive/{id}/download` 同樣不走信封,錯誤時回 401/403/404 等標準狀態碼。它沒有 POST 版本——串流的 body 封不進加密信封。路由用 `Route::get()` 註冊,Laravel 會自動一併掛上 `HEAD`(任何 `Route` 只要方法含 `GET` 就一定含 `HEAD`,框架內建行為,無法關閉),所以「端點」表裡這一列的方法欄是 `GET\|HEAD`。
+`GET api/files/{path}` 不需要身分、不走信封,直接回 302(公開上傳檔案;disk 不是 local 時,drive-linked 檔案也是 302 到簽名網址)、200(串流,drive-linked 檔案,local disk)或 404(私有/不存在/實體檔遺失)。`GET admin/drive/{id}/download` 同樣不走信封,錯誤時回 401/403/404 等標準狀態碼。它沒有 POST 版本——串流的 body 封不進加密信封。路由用 `Route::get()` 註冊,Laravel 會自動一併掛上 `HEAD`(任何 `Route` 只要方法含 `GET` 就一定含 `HEAD`,框架內建行為,無法關閉),所以「端點」表裡這一列的方法欄是 `GET\|HEAD`。
 
 | 方法 | 路徑 | 需要 |
 |---|---|---|
@@ -1266,9 +1266,9 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `matrix.date-format` | `'Y-m-d'` | 日期顯示格式 |
 | `matrix.datetime-format` | `'Y-m-d H:i:s'` | 日期時間顯示格式 |
 | `matrix.directory-permission` | `null` | 上傳與縮圖自動建立目錄時,對新建的每一層 `chmod` 的權限(例如 `0777`)。`null` = 不處理,權限由 umask 決定(通常 `0755`,只有建立者能寫)。command(例如 seeder 匯入檔案)與 web server 用不同帳號執行時,先建立當月目錄的一方會讓另一方寫不進去,要設這個值;已存在的目錄不會變更 |
-| `matrix.drive-disk` | `'local'` | 雲端硬碟實體檔案的 disk,獨立於 `file-*-disk`。**必須是 local driver**(見下方限制) |
-| `matrix.file-private-disk` | `'local'` | 非公開檔案的 disk。**必須是 local driver** |
-| `matrix.file-public-disk` | `'public'` | 公開檔案的 disk。**必須是 local driver** |
+| `matrix.drive-disk` | `'local'` | 雲端硬碟實體檔案的 disk,獨立於 `file-*-disk`。local 或 s3 driver 皆可(見下方「非 local disk」) |
+| `matrix.file-private-disk` | `'local'` | 非公開檔案的 disk。local 或 s3 driver 皆可 |
+| `matrix.file-public-disk` | `'public'` | 公開檔案的 disk。local 或 s3 driver 皆可 |
 | `matrix.geolocation-disk` | `'local'` | IP2Location .BIN 檔所在的 disk。**必須是 local driver**:函式庫以檔案 IO 隨機讀取,不是 local 時回 `unsupported-disk-driver` |
 | `matrix.geolocation-provider` | `'ip2location-bin'` | IP 地理位置查詢要用哪個 driver,對應 `resources/cfg/{值}.php` |
 | `matrix.locales` | `'tw en'` | 允許的語系,對應 `resources/i18n/{語系}/` |
@@ -1392,7 +1392,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `ip2location-webservice.endpoint` | `'https://api.ip2location.com/v2/'` | API 端點,唯讀 |
 | `file.max-size` | `0` | 上傳大小上限,**0 = 不限制** |
 | `file.mime-patterns` | `''` | 型別白名單(正則,空白 = 不檢查) |
-| `drive.deduplicate` | `true` | 開啟後,雲端硬碟上傳內容雜湊相同的檔案會共用同一份實體檔案,不重複寫入。後台以開關呈現。共用時 `api/files/@…` 的下載檔名取同一份實體檔最早、未刪除的節點名稱,可能是別人取的檔名;需要正確檔名請用欄位 JSON 裡的 `name` 搭配 `<a download>`(只對同源網址有效) |
+| `drive.deduplicate` | `true` | 開啟後,雲端硬碟上傳內容雜湊相同的檔案會共用同一份實體檔案,不重複寫入。後台以開關呈現。共用時 `api/files/@…` 的下載檔名取同一份實體檔最早、未刪除的節點名稱,可能是別人取的檔名;需要正確檔名請用欄位 JSON 裡的 `name` 搭配 `<a download>`(只對同源網址有效;disk 不是 local 時下載會 302 到 S3 網域,`download` 屬性被忽略,檔名改由簽名網址的 `Content-Disposition` 決定,可內嵌的型別會在瀏覽器內開啟) |
 | `drive.trash-default-days` | `30` | `drive/trashed` 預設只列出這幾天內的垃圾桶項目,可用 `days`/`all` 參數放寬,不影響 `restore`。後台只接受 ≥ 1 的整數 |
 
 `gmail`、`mitake`、`webpush` 與 `telegram` 是出貨的供應商 bundle。加一個供應商就是加一份 `resources/cfg/{名稱}.php`,鍵的形狀照上面四組。
@@ -1484,7 +1484,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `undeclared-model` | Model 未宣告欄位 |
 | `unknown-message-channel` | 訊息管道未註冊 |
 | `unknown-package` | 套件未註冊 |
-| `unsupported-disk-driver` | disk 的 driver 不是 local |
+| `unsupported-disk-driver` | `matrix.geolocation-disk` 的 driver 不是 local |
 | `validation-failed` | 輸入資料有誤 |
 
 ### 資料表
@@ -1838,8 +1838,8 @@ parameters:
 | **私鑰以 `APP_KEY` 加密後存在 `base_encryption_key`** | 資料庫與 `APP_KEY` 同時外洩,等於過去 `encryption.grace-period` 之內錄下來的流量都能解開。輪替頻率照你的合規要求定 |
 | **cookie 的 `secure` 跟隨 `config('session.secure')`** | 生產環境務必設成 true,否則 token 會在明文連線上傳 |
 | **上傳不檢查型別**（`cfg('file.mime-patterns')` 出貨空白 = 全部放行） | 要限制就設 `mime-patterns`（正則,空白分隔,**不能含空白、逗號或分號** —— 那是分隔字元,`{1,8}` 這類寫法請改寫）。寫錯（不是合法正則）的那一條會被略過並寫 `Log::warning`(`file.invalid-mime-pattern`),全部都不合法時一律拒絕上傳 |
-| **上傳不沿用使用者送來的副檔名** | 磁碟上是 `年月/32 碼隨機名`;只有伺服器偵測到的類型在 `FileStorage::EXTENSIONS` 白名單內(JPG / PNG / GIF / WebP / AVIF / SVG)才加上對應的副檔名,讓公開 disk 由 web server 直接提供時帶得出正確的 Content-Type(SVG 沒有 `image/svg+xml` 瀏覽器不會當圖片畫);副檔名看內容不看檔名,所以改名成 `.jpg` 的程式不會拿到可執行的副檔名,名單外的檔案一律不帶副檔名。公開檔經 `api/files/{path}` 302 轉址到 disk 網址,Content-Type 由 web server 依副檔名決定;雲端硬碟檔串流時的 Content-Type 與檔名取自 `base_drive_node` 的 `mime_type` / `name` |
-| **公開 disk 上的 SVG 由 web server 直接提供** | SVG 可以內嵌程式碼:以 `<img>` 載入不會執行,但直接開啟它的網址會在那個網域上執行。正式環境建議讓 web server 對 `.svg` 加上 `Content-Security-Policy: sandbox`(例如 nginx `location ~* \.svg$ { add_header Content-Security-Policy "sandbox"; }`),或不開放上傳 SVG(`file.mime-patterns`) |
+| **上傳不沿用使用者送來的副檔名** | 磁碟上是 `年月/32 碼隨機名`;只有伺服器偵測到的類型在 `FileStorage::EXTENSIONS` 白名單內(JPG / PNG / GIF / WebP / AVIF / SVG)才加上對應的副檔名,讓公開 disk 由 web server 直接提供時帶得出正確的 Content-Type(SVG 沒有 `image/svg+xml` 瀏覽器不會當圖片畫);副檔名看內容不看檔名,所以改名成 `.jpg` 的程式不會拿到可執行的副檔名,名單外的檔案一律不帶副檔名。公開檔經 `api/files/{path}` 302 轉址到 disk 網址(s3 disk 是簽名網址),Content-Type 由 web server 依副檔名決定;雲端硬碟檔串流時的 Content-Type 與檔名取自 `base_drive_node` 的 `mime_type` / `name` |
+| **公開 disk 上的 SVG 由 web server 直接提供** | SVG 可以內嵌程式碼:以 `<img>` 載入不會執行,但直接開啟它的網址會在那個網域上執行。正式環境建議讓 web server 對 `.svg` 加上 `Content-Security-Policy: sandbox`(例如 nginx `location ~* \.svg$ { add_header Content-Security-Policy "sandbox"; }`),或不開放上傳 SVG(`file.mime-patterns`)。public disk 是 s3 時,SVG 在 S3 網域開啟,與網站不同源,這條建議不適用 |
 | **上傳不限制大小**（`cfg('file.max-size')` 出貨 `0`）。真正的上限是 PHP 的 `upload_max_filesize` / `post_max_size` | 兩層都要調。只調 cfg 沒用,只調 ini 的話使用者會拿到 422 而不是 `file-too-large` |
 | 檔案的 `privilege` 決定存哪個 disk（`0` 公開 / `1` 私有）。**私有檔沒有出貨的下載端點** —— `api/files/{path}` 只提供公開檔與雲端硬碟引用檔,私有檔一律 404 | 要讓人下載私有檔,宿主自己開端點,用 `FileService::disk(File::PRIVATE)` 與 `location()` 讀檔,並自己決定授權。公開 disk 若做了 `storage:link`,那些檔案就有公開 URL —— 這是 disk 設定的結果,不是套件的存取控制。另外 `admin/file/*` 掛的是 `user-api`,沒有 `permission-api`,所以**選單權限完全為空的管理員**也能改名任何 path 的檔案。要更細的檔案授權,自己在該路由前加 middleware |
 | **前台沒有上傳端點** | 前台要上傳就自己呼叫 `FileService::upload()`,並自己決定權限與限制 |
@@ -1899,7 +1899,7 @@ php artisan matrix:clear-resource-cache
 | 重排用最長遞增子序列找錨點,tie-break 是次佳選擇 | 最壞情況會把「只改一列」變成「整組重編」 |
 | `contains` / `endsWith` 走 `ILIKE`,本來就用不到 B-tree;**`startsWith` 也走 `ILIKE`,同樣用不到** | 要就自己加 `lower(col)` 運算式索引或 `pg_trgm` GIN |
 | **`api/common/city`、`menu` 與 `page` 沒有快取,而且是 POST** | CDN / proxy 快取不適用,要快取只能做在應用層 |
-| **三個 disk 設定只能用 local driver** | 縮圖產生與 IP 資料庫讀取走的是原生檔案函式(`is_file`、`mkdir`、`file_put_contents`、`rename`),它們吃的是 `Storage::disk()->path()` 的回傳值——那個值對非 local driver 是**相對路徑**,會相對於行程當下的工作目錄解析,而 queue worker、artisan 指令與 php-fpm 的工作目錄各不相同,同一份縮圖可能寫在三個地方、讀的時候都找不到,而且全程沒有錯誤。套件本身也沒有安裝任何遠端 flysystem adapter。設成別的 driver 會在取用 disk 時直接回 `unsupported-disk-driver` |
+| **非 local disk(S3)的下載改成簽名網址的 302** | `drive-disk`、`file-*-disk` 設成 s3 時:公開檔與雲端硬碟檔都 302 到 `temporaryUrl()`,端點網址不變,權限檢查仍在簽名之前做,**簽名網址一發出就等於授權**。簽名以 5 分鐘為一個時段對齊:同一時段內網址相同、在時段結束後再有效 5 分鐘;302 帶 `Cache-Control: max-age`=時段剩餘秒數(公開檔 `public`,雲端硬碟檔 `private`)。雲端硬碟檔的檔名與型別改用簽名參數 `ResponseContentDisposition`/`ResponseContentType` 交給 S3,`X-Content-Type-Options: nosniff` 不會帶上;內嵌白名單外的型別一律 `attachment`。公開檔不帶這兩個參數,型別取自上傳時存進物件的 Content-Type。縮圖從 disk 讀原圖到記憶體、產生後寫回同一個 disk。宿主要自己安裝 `league/flysystem-aws-s3-v3`,套件不依賴它 |
 | **`Resources` 是 scoped** | queue worker 每個 Job、Octane 每個請求都會拿到新的實例,所以在資源後台改了 cfg(SMTP 主機/帳密、`interval` 等)或 i18n,下一個 Job／請求就生效,不必重啟。同一個 Job／請求之內讀到的則一直是開始時的值 |
 | 級聯刪除會逐筆取出實例再刪（為了稽核） | 成本隨子資料列數成長 |
 | **刪除前檢查哪些關聯,是從 model 的方法推斷的** | 凡是 public、沒有參數、回傳型別宣告為 `HasOne` / `HasMany` / `MorphOne` / `MorphMany` 的方法都算引用關聯,有資料就回 `data-in-use`(列在 `cascade()` 的除外,那些會一起刪)。只為查詢而存在、不代表擁有的關聯(例如以共用欄位查出的資料),在方法上標 `#[Unreferenced]`(`MatrixPlatform\Attributes\Unreferenced`)就不檢查。沒寫回傳型別的關聯、`BelongsToMany` 的樞紐表都**不檢查**,要擋就靠資料庫外鍵或刪除 guard |

@@ -138,6 +138,12 @@ class FileServiceTest extends FeatureTestCase {
         return UserFactory::new()->createOne(['group_id' => $groupId]);
     }
 
+    private function source(string $path): string {
+        Storage::disk('public')->put('source/' . basename($path), strval(file_get_contents($path)));
+
+        return 'source/' . basename($path);
+    }
+
     private function tone(): UploadedFile {
         $path = tempnam(sys_get_temp_dir(), 'tone') . '.wav';
 
@@ -148,7 +154,6 @@ class FileServiceTest extends FeatureTestCase {
 
     public function test_a_local_disk_passes_the_driver_check(): void {
         $this->assertSame('public', app(FileStorage::class)->requireLocal('public'));
-        $this->assertSame('public', $this->service()->disk(File::PUBLIC));
     }
 
     public function test_a_non_local_disk_is_refused_rather_than_silently_writing_to_the_working_directory(): void {
@@ -157,18 +162,28 @@ class FileServiceTest extends FeatureTestCase {
         $this->refuses('unsupported-disk-driver', fn () => app(FileStorage::class)->requireLocal('remote'));
     }
 
-    public function test_the_file_service_refuses_a_non_local_public_disk(): void {
+    public function test_the_file_service_accepts_a_non_local_public_disk(): void {
         config()->set('filesystems.disks.remote', ['driver' => 's3', 'bucket' => 'probe']);
         config()->set('matrix.file-public-disk', 'remote');
 
-        $this->refuses('unsupported-disk-driver', fn () => $this->service()->disk(File::PUBLIC));
+        $this->assertSame('remote', $this->service()->disk(File::PUBLIC));
     }
 
-    public function test_the_drive_service_refuses_a_non_local_disk(): void {
+    public function test_the_drive_service_accepts_a_non_local_disk(): void {
         config()->set('filesystems.disks.remote', ['driver' => 's3', 'bucket' => 'probe']);
         config()->set('matrix.drive-disk', 'remote');
 
-        $this->refuses('unsupported-disk-driver', fn () => app(DriveService::class)->disk());
+        $this->assertSame('remote', app(DriveService::class)->disk());
+    }
+
+    public function test_an_upload_to_a_non_local_disk_is_stored_under_the_files_folder(): void {
+        config()->set('filesystems.disks.remote', ['driver' => 's3', 'bucket' => 'probe']);
+        config()->set('matrix.file-public-disk', 'remote');
+        Storage::fake('remote');
+
+        $file = $this->service()->upload($this->blob('a.bin', 'content'));
+
+        $this->assertSame('content', Storage::disk('remote')->get("files/{$file->path}"));
     }
 
     public function test_bytes_parses_php_ini_shorthand_units(): void {
@@ -523,15 +538,14 @@ class FileServiceTest extends FeatureTestCase {
     public function test_thumbnail_scales_down_to_the_configured_width_and_encodes_as_webp(): void {
         config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
 
-        $destination = sys_get_temp_dir() . '/thumb-' . Str::random(8) . '/icon.webp';
+        $this->service()->thumbnail('public', $this->source($this->imagePath(200, 100)), 'thumb/icon.webp', 'icon');
 
-        $this->service()->thumbnail($this->imagePath(200, 100), $destination, 'icon');
+        $encoded = strval(Storage::disk('public')->get('thumb/icon.webp'));
 
-        $this->assertFileExists($destination);
-        $this->assertSame('RIFF', substr((string) file_get_contents($destination), 0, 4));
-        $this->assertSame('WEBP', substr((string) file_get_contents($destination), 8, 4));
+        $this->assertSame('RIFF', substr($encoded, 0, 4));
+        $this->assertSame('WEBP', substr($encoded, 8, 4));
 
-        $size = getimagesize($destination);
+        $size = getimagesizefromstring($encoded);
 
         if ($size === false) {
             $this->fail('failed to read the generated thumbnail size');
@@ -544,11 +558,9 @@ class FileServiceTest extends FeatureTestCase {
     public function test_thumbnail_does_not_upscale_a_smaller_source(): void {
         config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
 
-        $destination = sys_get_temp_dir() . '/thumb-' . Str::random(8) . '/icon.webp';
+        $this->service()->thumbnail('public', $this->source($this->imagePath(20, 10)), 'thumb/icon.webp', 'icon');
 
-        $this->service()->thumbnail($this->imagePath(20, 10), $destination, 'icon');
-
-        $size = getimagesize($destination);
+        $size = getimagesizefromstring(strval(Storage::disk('public')->get('thumb/icon.webp')));
 
         if ($size === false) {
             $this->fail('failed to read the generated thumbnail size');
@@ -559,44 +571,52 @@ class FileServiceTest extends FeatureTestCase {
     }
 
     public function test_thumbnail_does_nothing_for_an_unconfigured_size(): void {
-        $destination = sys_get_temp_dir() . '/thumb-' . Str::random(8) . '/icon.webp';
+        $this->service()->thumbnail('public', $this->source($this->imagePath(20, 10)), 'thumb/icon.webp', 'not-configured');
 
-        $this->service()->thumbnail($this->imagePath(20, 10), $destination, 'not-configured');
-
-        $this->assertFileDoesNotExist($destination);
+        Storage::disk('public')->assertMissing('thumb/icon.webp');
     }
 
     public function test_thumbnail_creates_the_destination_directory(): void {
         config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
 
-        $directory = sys_get_temp_dir() . '/thumb-' . Str::random(8);
+        $this->service()->thumbnail('public', $this->source($this->imagePath(20, 10)), 'thumb/nested/icon.webp', 'icon');
 
-        $this->service()->thumbnail($this->imagePath(20, 10), "{$directory}/nested/icon.webp", 'icon');
+        Storage::disk('public')->assertExists('thumb/nested/icon.webp');
+        $this->assertSame(['thumb/nested/icon.webp'], Storage::disk('public')->allFiles('thumb'));
+    }
 
-        $this->assertFileExists("{$directory}/nested/icon.webp");
+    public function test_thumbnail_is_written_to_a_non_local_disk(): void {
+        config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
+        config()->set('filesystems.disks.remote', ['driver' => 's3', 'bucket' => 'probe']);
+        Storage::fake('remote');
+        Storage::disk('remote')->put('source.png', strval(file_get_contents($this->imagePath(200, 100))));
+
+        $this->service()->thumbnail('remote', 'source.png', 'thumb/icon.webp', 'icon');
+
+        $this->assertSame(['thumb/icon.webp'], Storage::disk('remote')->allFiles('thumb'));
+    }
+
+    public function test_thumbnail_reports_a_missing_source_as_not_found(): void {
+        config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
+
+        $this->refuses('data-not-found', fn () => $this->service()->thumbnail('public', 'missing.png', 'thumb/icon.webp', 'icon'));
     }
 
     public function test_thumbnail_does_not_regenerate_an_existing_file(): void {
         config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
 
-        $directory = sys_get_temp_dir() . '/thumb-' . Str::random(8);
-        $destination = "{$directory}/icon.webp";
+        Storage::disk('public')->put('thumb/icon.webp', 'already-here');
 
-        mkdir($directory, recursive: true);
-        file_put_contents($destination, 'already-here');
+        $this->service()->thumbnail('public', $this->source($this->imagePath(20, 10)), 'thumb/icon.webp', 'icon');
 
-        $this->service()->thumbnail($this->imagePath(20, 10), $destination, 'icon');
-
-        $this->assertSame('already-here', file_get_contents($destination));
+        $this->assertSame('already-here', Storage::disk('public')->get('thumb/icon.webp'));
     }
 
     public function test_thumbnail_reports_a_decode_failure_instead_of_leaking_the_underlying_exception(): void {
         config()->set('matrix.thumbnail-sizes', ['icon' => 64]);
 
-        $destination = sys_get_temp_dir() . '/thumb-' . Str::random(8) . '/icon.webp';
-
-        $this->refuses('image-decode-failed', fn () => $this->service()->thumbnail($this->corruptImagePath(), $destination, 'icon'));
-        $this->assertFileDoesNotExist($destination);
+        $this->refuses('image-decode-failed', fn () => $this->service()->thumbnail('public', $this->source($this->corruptImagePath()), 'thumb/icon.webp', 'icon'));
+        Storage::disk('public')->assertMissing('thumb/icon.webp');
     }
 
     public function test_an_uploaded_photograph_is_oriented_before_its_size_and_hash_are_recorded(): void {

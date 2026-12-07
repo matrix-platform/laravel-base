@@ -4,7 +4,6 @@ namespace MatrixPlatform\Support;
 
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use MatrixPlatform\Http\Controllers\BaseController;
 use MatrixPlatform\Services\FileService;
 
@@ -25,9 +24,8 @@ trait Thumbnails {
         }
 
         $destination = $thumbnailLocation($size);
-        $storage = Storage::disk($disk);
 
-        $service->thumbnail($storage->path($location), $storage->path($destination), $size);
+        $service->thumbnail($disk, $location, $destination, $size);
 
         return ['location' => $destination, 'mime_type' => 'image/webp'];
     }

@@ -39,7 +39,7 @@ class FileService {
     }
 
     public function disk(int $privilege): string {
-        return app(FileStorage::class)->requireLocal(config()->string($privilege === File::PUBLIC ? 'matrix.file-public-disk' : 'matrix.file-private-disk'));
+        return config()->string($privilege === File::PUBLIC ? 'matrix.file-public-disk' : 'matrix.file-private-disk');
     }
 
     /**
@@ -186,12 +186,14 @@ class FileService {
         return $resolved;
     }
 
-    public function thumbnail(string $sourcePath, string $destinationPath, string $size): void {
-        if (!is_file($sourcePath)) {
+    public function thumbnail(string $disk, string $source, string $destination, string $size): void {
+        $storage = Storage::disk($disk);
+
+        if (!$storage->exists($source)) {
             error('data-not-found', 404);
         }
 
-        if (is_file($destinationPath)) {
+        if ($storage->exists($destination)) {
             return;
         }
 
@@ -201,16 +203,11 @@ class FileService {
             return;
         }
 
-        app(FileStorage::class)->ensureDirectory(dirname($destinationPath));
-
-        $encoded = (string) $this->decode($sourcePath)
+        $encoded = (string) $this->decodeBinary(strval($storage->get($source)))
             ->scaleDown(width: $width)
             ->encode(new WebpEncoder(quality: config()->integer('matrix.thumbnail-quality')));
 
-        $temporary = "{$destinationPath}." . bin2hex(random_bytes(8)) . '.tmp';
-
-        file_put_contents($temporary, $encoded);
-        rename($temporary, $destinationPath);
+        app(FileStorage::class)->writeAtomically($disk, $destination, $encoded);
     }
 
     public function thumbnailLocation(File $file, string $size): string {
@@ -313,6 +310,14 @@ class FileService {
     private function decode(string $path): ImageInterface {
         try {
             return ImageManager::usingDriver(GdDriver::class)->decode($path);
+        } catch (Throwable) {
+            error('image-decode-failed');
+        }
+    }
+
+    private function decodeBinary(string $binary): ImageInterface {
+        try {
+            return ImageManager::usingDriver(GdDriver::class)->decodeBinary($binary);
         } catch (Throwable) {
             error('image-decode-failed');
         }

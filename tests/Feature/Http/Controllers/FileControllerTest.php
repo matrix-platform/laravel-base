@@ -4,6 +4,7 @@ namespace Tests\Feature\Http\Controllers;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use MatrixPlatform\Http\Controllers\BaseController;
 use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\File;
 use MatrixPlatform\Models\User;
@@ -11,8 +12,11 @@ use MatrixPlatform\Services\Admin\DriveService;
 use MatrixPlatform\Services\FileService;
 use Tests\Factories\UserFactory;
 use Tests\FeatureTestCase;
+use Tests\Support\UsesRemoteDisk;
 
 class FileControllerTest extends FeatureTestCase {
+
+    use UsesRemoteDisk;
 
     protected function setUp(): void {
         parent::setUp();
@@ -182,6 +186,65 @@ class FileControllerTest extends FeatureTestCase {
 
     public function test_an_unknown_path_is_not_found(): void {
         $this->get('api/files/nowhere/missing.bin')
+            ->assertNotFound()
+            ->assertContent('');
+    }
+
+    public function test_a_public_file_on_a_non_local_disk_redirects_to_a_temporary_url_that_is_stable_within_the_window(): void {
+        $this->useRemoteDisk('matrix.file-public-disk');
+        $start = $this->travelIntoNextWindow(60);
+
+        $file = $this->stored(File::PUBLIC);
+        $response = $this->get("api/files/{$file->path}");
+
+        $this->assertSame(['expires' => strval($start + 2 * BaseController::TEMPORARY_URL_WINDOW)], $this->signed($response));
+        $this->assertSame(strval(BaseController::TEMPORARY_URL_WINDOW - 60), $response->headers->getCacheControlDirective('max-age'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('public'));
+        $this->assertSame(strval($response->headers->get('Location')), $this->get("api/files/{$file->path}")->headers->get('Location'));
+    }
+
+    public function test_a_public_image_on_a_non_local_disk_redirects_to_its_generated_thumbnail(): void {
+        $this->useRemoteDisk('matrix.file-public-disk');
+
+        $file = $this->stored(File::PUBLIC, UploadedFile::fake()->image('photo.png', 200, 100));
+        $thumbnailLocation = app(FileService::class)->thumbnailLocation($file, 'icon');
+
+        $response = $this->get("api/files/{$file->path}?size=icon");
+
+        $this->signed($response);
+        $this->assertStringStartsWith("https://bucket.test/{$thumbnailLocation}?", strval($response->headers->get('Location')));
+        Storage::disk('remote')->assertExists($thumbnailLocation);
+    }
+
+    public function test_a_drive_linked_file_on_a_non_local_disk_redirects_with_its_name_and_type(): void {
+        $this->useRemoteDisk('matrix.drive-disk');
+
+        [$file] = $this->driveLinked(UploadedFile::fake()->createWithContent('report.pdf', '%PDF-1.4 drive'));
+        $response = $this->get("api/files/{$file->path}");
+        $query = $this->signed($response);
+
+        $this->assertSame('application/pdf', $query['ResponseContentType']);
+        $this->assertSame('inline; filename=report.pdf', $query['ResponseContentDisposition']);
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+    }
+
+    public function test_a_drive_linked_svg_on_a_non_local_disk_is_signed_as_an_attachment(): void {
+        $this->useRemoteDisk('matrix.drive-disk');
+
+        [$file] = $this->driveLinked(UploadedFile::fake()->createWithContent('icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'));
+
+        $this->assertStringStartsWith('attachment', $this->signed($this->get("api/files/{$file->path}"))['ResponseContentDisposition']);
+    }
+
+    public function test_a_drive_linked_file_missing_from_a_non_local_disk_is_not_found(): void {
+        $this->useRemoteDisk('matrix.drive-disk');
+
+        [$file, $node] = $this->driveLinked();
+        $service = app(DriveService::class);
+
+        Storage::disk('remote')->delete($service->location($node));
+
+        $this->get("api/files/{$file->path}")
             ->assertNotFound()
             ->assertContent('');
     }

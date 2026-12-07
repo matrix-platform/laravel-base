@@ -46,6 +46,10 @@ class FileStorage {
         return $hash;
     }
 
+    public function isLocal(string $disk): bool {
+        return config("filesystems.disks.{$disk}.driver") === 'local';
+    }
+
     public function location(string $folder, ?string $path): string {
         return $folder . $path;
     }
@@ -62,7 +66,7 @@ class FileStorage {
         $extension = array_get_value(self::EXTENSIONS, strval($file->getMimeType()));
         $path = date('Ym') . '/' . Str::random(32) . (is_string($extension) ? ".{$extension}" : '');
 
-        $this->ensureDirectory(Storage::disk($disk)->path($folder . date('Ym')));
+        $this->prepare($disk, $folder . $path);
 
         if (Storage::disk($disk)->putFileAs($folder, $file, $path) === false) {
             error('file-write-failed');
@@ -75,6 +79,33 @@ class FileStorage {
 
     public function thumbnailLocation(string $folder, ?string $path, string $size): string {
         return $this->location($folder, "{$size}/{$path}.webp");
+    }
+
+    public function writeAtomically(string $disk, string $location, string $contents): void {
+        $storage = Storage::disk($disk);
+
+        if (!$this->isLocal($disk)) {
+            if (!$storage->put($location, $contents)) {
+                error('file-write-failed');
+            }
+
+            return;
+        }
+
+        $this->prepare($disk, $location);
+
+        $temporary = "{$location}." . bin2hex(random_bytes(8)) . '.tmp';
+
+        if (!$storage->put($temporary, $contents) || !$storage->move($temporary, $location)) {
+            $storage->delete($temporary);
+            error('file-write-failed');
+        }
+    }
+
+    private function prepare(string $disk, string $location): void {
+        if ($this->isLocal($disk)) {
+            $this->ensureDirectory(dirname(Storage::disk($disk)->path($location)));
+        }
     }
 
 }

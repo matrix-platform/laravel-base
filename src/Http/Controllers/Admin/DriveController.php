@@ -14,7 +14,7 @@ use MatrixPlatform\Models\DriveNodeType;
 use MatrixPlatform\Services\Admin\DriveService;
 use MatrixPlatform\Services\FileService;
 use MatrixPlatform\Support\Thumbnails;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class DriveController extends BaseController {
 
@@ -43,7 +43,7 @@ class DriveController extends BaseController {
     }
 
     #[Action(scope: 'raw', transaction: false)]
-    public function download(Request $request): StreamedResponse {
+    public function download(Request $request): Response {
         $node = $this->node($request, withTrashed: true);
 
         $this->service->requireAllowed($node, actor()->requireUser());
@@ -62,7 +62,7 @@ class DriveController extends BaseController {
             fn (string $size): string => $this->service->thumbnailLocation($node, $size)
         );
 
-        return $this->stream($disk, $resolved['location'], $node->name, $resolved['mime_type']);
+        return $this->serve($disk, $resolved['location'], $node->name, $resolved['mime_type']);
     }
 
     /**

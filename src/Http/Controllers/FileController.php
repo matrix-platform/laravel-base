@@ -9,6 +9,7 @@ use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\File;
 use MatrixPlatform\Services\Admin\DriveService;
 use MatrixPlatform\Services\FileService;
+use MatrixPlatform\Services\FileStorage;
 use MatrixPlatform\Support\Thumbnails;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -48,7 +49,7 @@ class FileController extends BaseController {
                 fn (string $size): string => $driveService->thumbnailLocation($node, $size)
             );
 
-            return $this->stream($disk, $resolved['location'], $node->name, $resolved['mime_type']);
+            return $this->serve($disk, $resolved['location'], $node->name, $resolved['mime_type']);
         }
 
         if ($file->privilege === File::PUBLIC) {
@@ -61,6 +62,10 @@ class FileController extends BaseController {
                 $file->mime_type,
                 fn (string $size): string => $this->service->thumbnailLocation($file, $size)
             );
+
+            if (!app(FileStorage::class)->isLocal($disk)) {
+                return $this->redirectToTemporaryUrl($disk, $resolved['location'], 'public');
+            }
 
             return redirect(Storage::disk($disk)->url($resolved['location']), 302);
         }

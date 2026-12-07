@@ -2,17 +2,23 @@
 
 namespace MatrixPlatform\Http\Controllers;
 
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use MatrixPlatform\Routing\ActionRoutes;
 use MatrixPlatform\Services\FileService;
+use MatrixPlatform\Services\FileStorage;
 use ReflectionMethod;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 abstract class BaseController extends Controller {
+
+    public const TEMPORARY_URL_WINDOW = 300;
 
     /**
      * @param array<string, mixed> $parameters
@@ -38,14 +44,39 @@ abstract class BaseController extends Controller {
         return $request->filled($key) ? $request->string($key)->value() : null;
     }
 
-    protected function stream(string $disk, string $location, string $name, ?string $mimeType): StreamedResponse {
-        if (!Storage::disk($disk)->exists($location)) {
+    /**
+     * @param array<string, string> $options
+     */
+    protected function redirectToTemporaryUrl(string $disk, string $location, string $cache, array $options = []): RedirectResponse {
+        $now = now()->getTimestamp();
+        $boundary = $this->nextWindowBoundary($now);
+        $url = Storage::disk($disk)->temporaryUrl($location, Carbon::createFromTimestamp($boundary + self::TEMPORARY_URL_WINDOW), $options);
+
+        return redirect($url, 302)->header('Cache-Control', "{$cache}, max-age=" . ($boundary - $now));
+    }
+
+    protected function serve(string $disk, string $location, string $name, ?string $mimeType): Response {
+        $storage = Storage::disk($disk);
+
+        if (!$storage->exists($location)) {
             error('data-not-found', 404);
         }
 
         $disposition = app(FileService::class)->isInlineSafe($mimeType) ? 'inline' : 'attachment';
+        $type = $mimeType === null ? 'application/octet-stream' : $mimeType;
 
-        return Storage::disk($disk)->response($location, $name, ['Content-Type' => $mimeType === null ? 'application/octet-stream' : $mimeType, 'X-Content-Type-Options' => 'nosniff'], $disposition);
+        if (app(FileStorage::class)->isLocal($disk)) {
+            return $storage->response($location, $name, ['Content-Type' => $type, 'X-Content-Type-Options' => 'nosniff'], $disposition);
+        }
+
+        return $this->redirectToTemporaryUrl($disk, $location, 'private', [
+            'ResponseContentType' => $type,
+            'ResponseContentDisposition' => HeaderUtils::makeDisposition($disposition, $name, str_replace('%', '', Str::ascii($name)))
+        ]);
+    }
+
+    private function nextWindowBoundary(int $timestamp): int {
+        return (intdiv($timestamp, self::TEMPORARY_URL_WINDOW) + 1) * self::TEMPORARY_URL_WINDOW;
     }
 
 }

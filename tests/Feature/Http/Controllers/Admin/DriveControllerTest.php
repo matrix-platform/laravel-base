@@ -6,14 +6,18 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use MatrixPlatform\Http\Controllers\BaseController;
 use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\DriveNodeType;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Services\Admin\DriveService;
 use Tests\Factories\UserFactory;
 use Tests\FeatureTestCase;
+use Tests\Support\UsesRemoteDisk;
 
 class DriveControllerTest extends FeatureTestCase {
+
+    use UsesRemoteDisk;
 
     private const REGULAR = 5000;
 
@@ -428,6 +432,24 @@ class DriveControllerTest extends FeatureTestCase {
 
         $streamed->assertOk();
         $this->assertSame($content, $streamed->streamedContent());
+    }
+
+    public function test_downloading_from_a_non_local_disk_redirects_to_a_temporary_url_named_after_the_node(): void {
+        $this->useRemoteDisk('matrix.drive-disk');
+        $start = $this->travelIntoNextWindow(60);
+
+        $root = $this->send('admin/drive/root')->json('data.id');
+
+        $node = $this->withToken($this->token)
+            ->post("admin/drive/{$root}/upload", ['file' => UploadedFile::fake()->createWithContent('note.txt', 'hello')])
+            ->json('data');
+
+        $download = $this->withToken($this->token)->get("admin/drive/{$node['id']}/download");
+        $query = $this->signed($download);
+
+        $this->assertSame(strval($start + 2 * BaseController::TEMPORARY_URL_WINDOW), $query['expires']);
+        $this->assertSame('attachment; filename=note.txt', $query['ResponseContentDisposition']);
+        $this->assertTrue($download->headers->hasCacheControlDirective('private'));
     }
 
 }
