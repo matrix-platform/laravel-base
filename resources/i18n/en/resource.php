@@ -173,7 +173,7 @@ return [
     'cfg/google-translate.endpoint' => 'API endpoint',
 
     'cfg/ip2location-bin' => 'IP2Location database file',
-    'cfg/ip2location-bin.bin-path' => 'Database file path (private disk)',
+    'cfg/ip2location-bin.bin-path' => 'Database file path (geolocation disk)',
     'cfg/ip2location-bin.db-code' => 'Database code',
     'cfg/ip2location-bin.download-token' => 'Download token',
     'cfg/ip2location-bin.driver' => 'Driver',

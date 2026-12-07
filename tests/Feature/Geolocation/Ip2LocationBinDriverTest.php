@@ -55,4 +55,11 @@ class Ip2LocationBinDriverTest extends FeatureTestCase {
         $this->refuses('geolocation-database-not-found', fn () => (new Ip2LocationBinDriver())->locate('8.8.8.8'));
     }
 
+    public function test_a_non_local_geolocation_disk_is_refused_because_the_database_is_read_with_file_io(): void {
+        config()->set('filesystems.disks.remote', ['driver' => 's3', 'bucket' => 'probe']);
+        config()->set('matrix.geolocation-disk', 'remote');
+
+        $this->refuses('unsupported-disk-driver', fn () => (new Ip2LocationBinDriver())->locate('8.8.8.8'));
+    }
+
 }

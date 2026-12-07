@@ -4,8 +4,7 @@ namespace MatrixPlatform\Geolocation;
 
 use Illuminate\Support\Facades\Storage;
 use IP2Location\Database;
-use MatrixPlatform\Models\File;
-use MatrixPlatform\Services\FileService;
+use MatrixPlatform\Services\FileStorage;
 
 class Ip2LocationBinDriver implements Driver {
 
@@ -49,7 +48,7 @@ class Ip2LocationBinDriver implements Driver {
     }
 
     private function path(): string {
-        $disk = app(FileService::class)->disk(File::PRIVATE);
+        $disk = app(FileStorage::class)->requireLocal(config()->string('matrix.geolocation-disk'));
         $relative = strval(cfg('ip2location-bin.bin-path'));
 
         if (!Storage::disk($disk)->exists($relative)) {

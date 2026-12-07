@@ -16,7 +16,7 @@ class UpdateGeolocationDatabaseCommandTest extends FeatureTestCase {
     protected function setUp(): void {
         parent::setUp();
 
-        Storage::fake(config()->string('matrix.file-private-disk'));
+        Storage::fake(config()->string('matrix.geolocation-disk'));
     }
 
     private function archive(?string $name, string $contents): string {
@@ -50,7 +50,7 @@ class UpdateGeolocationDatabaseCommandTest extends FeatureTestCase {
     }
 
     private function disk(): string {
-        return config()->string('matrix.file-private-disk');
+        return config()->string('matrix.geolocation-disk');
     }
 
     public function test_a_download_that_is_not_an_archive_fails_and_leaves_no_temporary_file(): void {

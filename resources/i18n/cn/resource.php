@@ -173,7 +173,7 @@ return [
     'cfg/google-translate.endpoint' => 'API 端点',
 
     'cfg/ip2location-bin' => 'IP2Location 数据库文件',
-    'cfg/ip2location-bin.bin-path' => '数据库文件路径(private 磁盘)',
+    'cfg/ip2location-bin.bin-path' => '数据库文件路径(geolocation 磁盘)',
     'cfg/ip2location-bin.db-code' => '数据库代码',
     'cfg/ip2location-bin.download-token' => '下载 token',
     'cfg/ip2location-bin.driver' => '驱动程序',

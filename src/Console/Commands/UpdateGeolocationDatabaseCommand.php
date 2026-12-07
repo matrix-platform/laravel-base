@@ -6,8 +6,7 @@ use Illuminate\Console\Command;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
-use MatrixPlatform\Models\File;
-use MatrixPlatform\Services\FileService;
+use MatrixPlatform\Services\FileStorage;
 use ZipArchive;
 
 class UpdateGeolocationDatabaseCommand extends Command {
@@ -133,7 +132,7 @@ class UpdateGeolocationDatabaseCommand extends Command {
      * @param resource $stream
      */
     private function replace($stream): bool {
-        $storage = Storage::disk(app(FileService::class)->disk(File::PRIVATE));
+        $storage = Storage::disk(app(FileStorage::class)->requireLocal(config()->string('matrix.geolocation-disk')));
         $path = strval(cfg('ip2location-bin.bin-path'));
         $temporary = "{$path}.tmp";
 

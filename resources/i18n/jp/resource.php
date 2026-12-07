@@ -173,7 +173,7 @@ return [
     'cfg/google-translate.endpoint' => 'APIエンドポイント',
 
     'cfg/ip2location-bin' => 'IP2Location データベースファイル',
-    'cfg/ip2location-bin.bin-path' => 'データベースファイルのパス(private ディスク)',
+    'cfg/ip2location-bin.bin-path' => 'データベースファイルのパス(geolocation ディスク)',
     'cfg/ip2location-bin.db-code' => 'データベースコード',
     'cfg/ip2location-bin.download-token' => 'ダウンロードトークン',
     'cfg/ip2location-bin.driver' => 'ドライバー',

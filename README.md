@@ -1269,6 +1269,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `matrix.drive-disk` | `'local'` | 雲端硬碟實體檔案的 disk,獨立於 `file-*-disk`。**必須是 local driver**(見下方限制) |
 | `matrix.file-private-disk` | `'local'` | 非公開檔案的 disk。**必須是 local driver** |
 | `matrix.file-public-disk` | `'public'` | 公開檔案的 disk。**必須是 local driver** |
+| `matrix.geolocation-disk` | `'local'` | IP2Location .BIN 檔所在的 disk。**必須是 local driver**:函式庫以檔案 IO 隨機讀取,不是 local 時回 `unsupported-disk-driver` |
 | `matrix.geolocation-provider` | `'ip2location-bin'` | IP 地理位置查詢要用哪個 driver,對應 `resources/cfg/{值}.php` |
 | `matrix.locales` | `'tw en'` | 允許的語系,對應 `resources/i18n/{語系}/` |
 | `matrix.member-model` | `Member::class` | 會員 model,宿主可換成自己的 |
@@ -1382,7 +1383,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `gemini-translate.model` | `'gemini-flash-lite-latest'` | 模型名稱 |
 | `gemini-translate.prompt` | (多行 prompt) | 翻譯指示,唯讀。必須含 `:text`,否則 `invalid-translation-driver`;`:source` / `:target` 換成語系代碼 |
 | `ip2location-bin.driver` | `Ip2LocationBinDriver::class` | 地理位置 driver,唯讀 |
-| `ip2location-bin.bin-path` | `'ip2location.bin'` | .BIN 檔在私有 disk 上的相對路徑,唯讀。檔案不存在就 `geolocation-database-not-found` |
+| `ip2location-bin.bin-path` | `'ip2location.bin'` | .BIN 檔在 `matrix.geolocation-disk` 上的相對路徑,唯讀。檔案不存在就 `geolocation-database-not-found` |
 | `ip2location-bin.download-token` | `''` | `geolocation:update-database` 下載用的 token,空字串時指令直接失敗 |
 | `ip2location-bin.db-code` | `'DB11LITEBIN'` | `geolocation:update-database` 要下載的資料庫代碼 |
 | `ip2location-webservice.driver` | `Ip2LocationWebServiceDriver::class` | 地理位置 driver,唯讀 |
@@ -1400,7 +1401,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 
 | 指令 | 作用 |
 |---|---|
-| `geolocation:update-database` | 用 `ip2location-bin.download-token` 下載 `ip2location-bin.db-code` 指定的最新 IP2Location .BIN 檔,寫到私有 disk 的 `ip2location-bin.bin-path`;token 是空字串時直接失敗 |
+| `geolocation:update-database` | 用 `ip2location-bin.download-token` 下載 `ip2location-bin.db-code` 指定的最新 IP2Location .BIN 檔,寫到 `matrix.geolocation-disk` 的 `ip2location-bin.bin-path`;token 是空字串時直接失敗 |
 | `matrix:clear-resource-cache` | 清掉所有已快取的 cfg/i18n/menu/style 資源 bundle defaults 與 DB override 快取(`matrix.resource-cache-store`)。部署後改了資源檔案卻沒生效,先跑這個 |
 | `matrix:make-crud` | 傳入資料表名稱(`{table}`),從已存在的資料表反向產生 Model、Declaration、Controller 草稿與 `resources/i18n/{locale}/model/{table}.php`(欄位清單、型別、translatable 欄位由 `information_schema` 內省,`unique` 由 `pg_index` 判斷(unique 約束與 unique index 都算;partial、運算式索引只提醒不套用);NOT NULL 的欄位一律加 `required: true`,`--parent` 外鍵除外)。不存在才寫入,`--force` 才覆寫既有檔案,`--dry-run` 只印出全部內容不寫入;路由(`routes/*.php`)、選單(`resources/menu/*.php`)與選單標題(`resources/i18n/{locale}/menu/*.php`)只印出建議片段供人工貼上,不會自動改寫這幾份共用陣列檔。**只有 `--parent` 指定的那個關聯會被轉成 `belongsTo()` 並在清單頁享有 `joined()` 智慧轉換,其餘一般外鍵欄位清單頁仍顯示裸 ID**;複合(多欄位)`unique`/`FOREIGN KEY` 約束不自動處理;只支援 `public` schema 的 PostgreSQL。**欄位若在資料庫設有 `COMMENT`,該註解會直接作為應用程式預設語系(`app()->getLocale()`)的欄位標題,其餘語系不翻譯**,一律退回 `TODO: {欄位}`,並在警示清單附上註解原文供人工翻譯;沒有 `COMMENT` 的欄位各語系都是 `TODO: {欄位}` |
 | `matrix:passwd` | 重設既有後台帳號的密碼,帳號不存在時失敗(不會建帳號) |
