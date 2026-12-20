@@ -15,6 +15,10 @@ use ReflectionMethod;
 
 class ActionRoutes {
 
+    public static function adminPrefix(): string {
+        return trim(config()->string('matrix.admin-api-prefix'), '/');
+    }
+
     public static function attribute(ReflectionMethod $method): ?Action {
         $name = $method->getName();
 
@@ -44,7 +48,7 @@ class ActionRoutes {
     }
 
     public static function controller(string $prefix): ?string {
-        $stripped = strval(config('matrix.admin-api-prefix')) . '/';
+        $stripped = self::adminPrefix() . '/';
 
         foreach (Route::getRoutes()->getRoutes() as $route) {
             if (str_starts_with($route->uri(), $stripped) && $route->getAction('mount') === $prefix) {
@@ -73,7 +77,7 @@ class ActionRoutes {
 
         $menus = app(Menus::class);
         $prefix = trim(Route::getLastGroupPrefix(), '/');
-        $admin = strval(config('matrix.admin-api-prefix')) . '/';
+        $admin = self::adminPrefix() . '/';
 
         if (!str_starts_with("{$prefix}/", $admin)) {
             throw new LogicException('permission-api can only be used under the admin api prefix');
@@ -89,7 +93,7 @@ class ActionRoutes {
      */
     public static function mount(string $prefix, string $controller, ?string $scope = null): void {
         $outer = trim(Route::getLastGroupPrefix(), '/');
-        $admin = strval(config('matrix.admin-api-prefix'));
+        $admin = self::adminPrefix();
 
         if ($outer !== $admin && str_starts_with("{$outer}/", "{$admin}/")) {
             throw new LogicException('mount() under the admin api prefix must be given the full path');

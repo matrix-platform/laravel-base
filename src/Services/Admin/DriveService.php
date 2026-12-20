@@ -5,12 +5,12 @@ namespace MatrixPlatform\Services\Admin;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\DriveNodeType;
+use MatrixPlatform\Models\Group;
 use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\ManipulationType;
 use MatrixPlatform\Models\User;
@@ -119,34 +119,38 @@ class DriveService {
     }
 
     public function find(string $id, bool $withTrashed = false): DriveNode {
-        if (!ctype_digit($id)) {
-            throw (new ModelNotFoundException())->setModel(DriveNode::class);
-        }
-
         $query = $withTrashed ? DriveNode::withTrashed() : DriveNode::query();
 
-        return $query->findOrFail((int) $id);
+        return $query->findOrFail($id);
     }
 
     /**
      * @return Collection<int, DriveNode>
      */
     public function groups(User $user): Collection {
-        $nodes = new Collection();
+        $groups = $user->groups();
+        $anchors = DriveNode::query()
+            ->whereKey($groups->modelKeys())
+            ->get()
+            ->keyBy('id');
 
-        foreach ($user->groups() as $group) {
-            $nodes->push($this->findOrCreateAnchor($group->id, function () use ($group): string {
-                $title = $this->subject->title($group);
+        return $groups->map(function (Group $group) use ($anchors): DriveNode {
+            $anchor = $anchors->get($group->id);
 
-                return $title === null ? "group-{$group->id}" : $title;
-            }));
-        }
+            if ($anchor !== null) {
+                return $anchor;
+            }
 
-        return $nodes;
+            $title = $this->subject->title($group);
+
+            return $this->createAnchor($group->id, $title === null ? "group-{$group->id}" : $title);
+        });
     }
 
     public function home(User $user): DriveNode {
-        return $this->findOrCreateAnchor($user->id, fn () => $user->username);
+        $node = DriveNode::query()->find($user->id);
+
+        return $node === null ? $this->createAnchor($user->id, $user->username) : $node;
     }
 
     public function location(DriveNode $node): string {
@@ -159,10 +163,16 @@ class DriveService {
         }
 
         $this->requireAllowed($node, $user);
-        $this->requireAllowed($newParent, $user);
+
+        $chain = $this->permission->allowedChain($newParent, $user);
+
+        if ($chain === null) {
+            error('permission-denied', 403);
+        }
+
         $this->requireContainer($newParent);
 
-        if ($newParent->id === $node->id || $this->isDescendant($newParent, $node)) {
+        if ($newParent->id === $node->id || in_array($node->id, array_map(fn (DriveNode $ancestor): int => $ancestor->id, $chain), true)) {
             error('invalid-move-target');
         }
 
@@ -245,11 +255,11 @@ class DriveService {
     public function trashed(User $user, ?int $days, bool $all): Collection {
         $limit = $days === null ? intval(cfg('drive.trash-default-days')) : $days;
 
-        return DriveNode::onlyTrashed()
+        $nodes = DriveNode::onlyTrashed()
             ->when(!$all, fn (Builder $query) => $query->where('deleted_at', '>=', now()->subDays($limit)))
-            ->get()
-            ->filter(fn (DriveNode $node) => $this->permission->visible($node, $user))
-            ->values();
+            ->get();
+
+        return $this->permission->visibleMany($nodes, $user);
     }
 
     public function upload(DriveNode $parent, UploadedFile $file, User $user): DriveNode {
@@ -294,6 +304,18 @@ class DriveService {
         return $node;
     }
 
+    private function createAnchor(int $id, string $name): DriveNode {
+        $node = new DriveNode();
+
+        $node->id = $id;
+        $node->type = DriveNodeType::Root;
+        $node->name = $name;
+
+        $node->save();
+
+        return $node;
+    }
+
     private function duplicate(string $hash, int $size): ?DriveNode {
         return DriveNode::withTrashed()
             ->where('type', DriveNodeType::File)
@@ -310,40 +332,8 @@ class DriveService {
             ->exists();
     }
 
-    private function findOrCreateAnchor(int $id, Closure $name): DriveNode {
-        $node = DriveNode::query()->find($id);
-
-        if ($node !== null) {
-            return $node;
-        }
-
-        $node = new DriveNode();
-
-        $node->id = $id;
-        $node->type = DriveNodeType::Root;
-        $node->name = $name();
-
-        $node->save();
-
-        return $node;
-    }
-
     private function isAnchor(DriveNode $node): bool {
         return $node->type === DriveNodeType::Root;
-    }
-
-    private function isDescendant(DriveNode $candidate, DriveNode $ancestor): bool {
-        $current = $candidate;
-
-        while ($current !== null && $current->parent_id !== null) {
-            if ($current->parent_id === $ancestor->id) {
-                return true;
-            }
-
-            $current = $this->permission->parentWithTrashed($current);
-        }
-
-        return false;
     }
 
     private function named(Closure $write): void {

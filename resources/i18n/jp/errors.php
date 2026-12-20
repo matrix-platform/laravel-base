@@ -104,6 +104,8 @@ return [
 
     'message-refused-by-provider' => 'プロバイダーによってメッセージが拒否されました',
 
+    'message-still-scheduled' => 'メッセージはまだ送信予定のため、再送できません',
+
     'message-template-not-found' => 'メッセージテンプレートが見つかりません',
 
     'mfa-already-enabled' => '二段階認証はすでに有効になっています',

@@ -64,7 +64,7 @@ class ExportService extends CrudService {
         $filterable = array_column($pooled, 'name');
         $outputs = $this->visible($this->outputs($declared, $pooled, array_get_value($values, 'columns')));
         $fields = $this->fields($outputs, $this->locales);
-        $filters = $this->requested(array_get_value($values, 'filters'), [...$filterable, ScheduleFilter::NAME]);
+        $filters = Arr::only(Arr::wrap(array_get_value($values, 'filters')), [...$filterable, ScheduleFilter::NAME]);
         $sorts = array_values(array_filter(Arr::wrap(array_get_value($values, 'sort')), fn (mixed $sort): bool => is_array($sort) && in_array(array_get_value($sort, 'name'), $filterable, true)));
         $used = [...array_keys($filters), ...array_column($sorts, 'name'), ...array_map(fn (string $sort): string => ltrim($sort, '-'), $this->sorting)];
         $names = array_column($outputs, 'name');
@@ -139,23 +139,6 @@ class ExportService extends CrudService {
         return $this;
     }
 
-    /**
-     * @param list<Option> $options
-     * @param array<string, string> $carry
-     * @return array<string, string>
-     */
-    private function flatten(array $options, array $carry = []): array {
-        foreach ($options as $option) {
-            if ($option->selectable) {
-                $carry[strval($option->id)] = $option->title;
-            }
-
-            $carry = $this->flatten($option->children, $carry);
-        }
-
-        return $carry;
-    }
-
     private function format(mixed $value, Column $column): string {
         if ($value === null) {
             return '';
@@ -224,14 +207,6 @@ class ExportService extends CrudService {
     }
 
     /**
-     * @param list<string> $allowed
-     * @return array<string, mixed>
-     */
-    private function requested(mixed $filters, array $allowed): array {
-        return is_array($filters) ? Arr::only($filters, $allowed) : [];
-    }
-
-    /**
      * @param Builder<Model> $query
      * @param list<array{name: string, column: Column, title: string}> $fields
      * @return list<array<string, string>>
@@ -239,7 +214,13 @@ class ExportService extends CrudService {
     private function rows(Builder $query, array $fields): array {
         foreach (array_column(array_column($fields, 'column'), null, 'name') as $name => $column) {
             if ($column->options !== null) {
-                $this->options[$name] = $this->flatten($column->options->options($this->model, true));
+                $titles = [];
+
+                foreach (Option::flatten($column->options->options($this->model, true)) as $option) {
+                    $titles[strval($option->id)] = $option->title;
+                }
+
+                $this->options[$name] = $titles;
             }
         }
 
@@ -283,7 +264,7 @@ class ExportService extends CrudService {
     private function visible(array $columns): array {
         $hidden = $this->model->getHidden();
 
-        return array_values(array_filter($columns, fn (Column $column): bool => $column->presentation !== Presentation::Hidden && $column->presentation !== Presentation::Password && !in_array($column->name, $hidden, true)));
+        return array_values(array_filter($columns, fn (Column $column): bool => !Presentation::concealed($column->presentation) && !in_array($column->name, $hidden, true)));
     }
 
 }

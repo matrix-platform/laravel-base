@@ -26,8 +26,8 @@ class PermissionMiddlewareTest extends FeatureTestCase {
     /**
      * @param array<string, array<string, bool>> $permissions
      */
-    private function token(int $id, ?int $groupId = null, array $permissions = []): string {
-        return UserFactory::new()->createOne(['id' => $id, 'group_ids' => $groupId === null ? [] : [$groupId], 'permissions' => $permissions])->createToken();
+    private function token(int $id, array $permissions = []): string {
+        return UserFactory::new()->createOne(['id' => $id, 'permissions' => $permissions])->createToken();
     }
 
     public function test_root_reaches_the_endpoint(): void {
@@ -44,13 +44,13 @@ class PermissionMiddlewareTest extends FeatureTestCase {
     }
 
     public function test_a_granted_regular_user_reaches_the_endpoint(): void {
-        $this->withToken($this->token(2000, null, ['user' => ['query' => true]]))
+        $this->withToken($this->token(2000, ['user' => ['query' => true]]))
             ->postJson('admin/user')
             ->assertJsonPath('reached', true);
     }
 
     public function test_the_grant_is_scoped_to_the_action_that_was_granted(): void {
-        $this->withToken($this->token(2000, null, ['user' => ['query' => true]]))
+        $this->withToken($this->token(2000, ['user' => ['query' => true]]))
             ->postJson('admin/user/insert')
             ->assertJson(['code' => 403]);
     }

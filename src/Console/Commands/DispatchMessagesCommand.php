@@ -8,7 +8,6 @@ use MatrixPlatform\Exceptions\ServiceException;
 use MatrixPlatform\Jobs\SendMessageJob;
 use MatrixPlatform\Messaging\Channel;
 use MatrixPlatform\Messaging\Channels;
-use MatrixPlatform\Messaging\MessageStatus;
 
 class DispatchMessagesCommand extends Command {
 
@@ -41,10 +40,7 @@ class DispatchMessagesCommand extends Command {
     }
 
     private function waiting(Channel $channel): bool {
-        return $channel->model::query()
-            ->where('status', MessageStatus::Scheduled)
-            ->where('schedule_time', '<=', now())
-            ->exists();
+        return $channel->model::due()->exists();
     }
 
 }

@@ -4,6 +4,7 @@ namespace MatrixPlatform\Models;
 
 use Illuminate\Support\Carbon;
 use MatrixPlatform\Messaging\MessageStatus;
+use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\Generators\CreatorAddress;
 
 /**
@@ -27,6 +28,15 @@ use MatrixPlatform\Models\Generators\CreatorAddress;
 abstract class MessageLog extends BaseModel {
 
     const TRACEABLE = false;
+
+    /**
+     * @return BaseBuilder<static>
+     */
+    public static function due(): BaseBuilder {
+        return static::query()
+            ->where('status', MessageStatus::Scheduled)
+            ->where('schedule_time', '<=', now());
+    }
 
     protected array $generators = [
         'ip' => CreatorAddress::class

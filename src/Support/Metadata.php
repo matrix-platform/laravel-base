@@ -13,4 +13,11 @@ class Metadata {
         public readonly ?string $ranking = null
     ) {}
 
+    /**
+     * @return array{string, string}|null
+     */
+    public function schedule(): ?array {
+        return $this->enable === null || $this->disable === null ? null : [$this->enable, $this->disable];
+    }
+
 }

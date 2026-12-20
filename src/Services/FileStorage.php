@@ -55,7 +55,7 @@ class FileStorage {
     }
 
     public function requireLocal(string $disk): string {
-        if (config("filesystems.disks.{$disk}.driver") !== 'local') {
+        if (!$this->isLocal($disk)) {
             error('unsupported-disk-driver');
         }
 

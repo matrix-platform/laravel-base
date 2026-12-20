@@ -8,14 +8,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use MatrixPlatform\Attributes\Action;
 use MatrixPlatform\Models\Builders\BaseBuilder;
+use MatrixPlatform\Models\Builders\UserBuilder;
 use MatrixPlatform\Models\PasskeyCredential;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLogType;
-use MatrixPlatform\Services\Admin\Crud\CopyService;
-use MatrixPlatform\Services\Admin\Crud\CrudService;
 use MatrixPlatform\Services\Admin\Crud\DeleteService;
-use MatrixPlatform\Services\Admin\Crud\ExportService;
-use MatrixPlatform\Services\Admin\Crud\GetService;
+use MatrixPlatform\Services\Admin\Crud\ImportService;
 use MatrixPlatform\Services\Admin\Crud\InsertService;
 use MatrixPlatform\Services\Admin\Crud\ListService;
 use MatrixPlatform\Services\Admin\Crud\Operation;
@@ -73,12 +71,7 @@ class UserController extends CrudController {
         $result = parent::update($request);
 
         if ($request->filled('password')) {
-            $user = User::query()->whereKey($result['id'])->firstOrFail();
-
-            app(PasswordService::class)->revoke($user);
-            app(PasskeyService::class)->revokeAll($user);
-
-            $user->writeLog(UserLogType::ChangePassword);
+            app(PasswordService::class)->reset(User::query()->whereKey($result['id'])->firstOrFail());
         }
 
         return $result;
@@ -88,64 +81,48 @@ class UserController extends CrudController {
      * @return array<string, Closure>
      */
     protected function filters(): array {
-        return ['group_ids' => function (Builder $query, array $filter): void {
+        return ['group_ids' => function (UserBuilder $query, array $filter): void {
             $ids = BaseBuilder::keys(array_get_value($filter, 'value'));
 
             if ($ids === null) {
                 error('invalid-filter-value');
             }
 
-            if ($ids === []) {
-                $query->whereRaw('1 = 0');
-
-                return;
-            }
-
-            $column = $query->getModel()->qualifyColumn('group_ids');
-
-            foreach ($ids as $id) {
-                $query->orWhereJsonContains($column, $id);
-            }
+            $query->whereInGroups($ids);
         }];
     }
 
-    protected function onCopy(CopyService $service): CopyService {
-        return $this->visible(parent::onCopy($service));
-    }
-
     protected function onDelete(DeleteService $service): DeleteService {
-        return $this->visible(parent::onDelete($service))
+        return parent::onDelete($service)
             ->guard($this->guardNotSelf(...))
             ->cascade(['logs']);
     }
 
-    protected function onExport(ExportService $service): ExportService {
-        return $this->visible(parent::onExport($service));
-    }
-
-    protected function onGet(GetService $service): GetService {
-        return $this->visible(parent::onGet($service));
-    }
-
-    protected function onInsert(InsertService $service): InsertService {
-        return parent::onInsert($service)
-            ->guard(app(PermissionTree::class)->filter())
-            ->guard($this->guardGroups(...));
-    }
-
     protected function onList(ListService $service): ListService {
-        return $this->visible(parent::onList($service))
+        return parent::onList($service)
             ->scope(fn (Builder $query) => $query->addSelect(['passkeys_count' => PasskeyCredential::query()->selectRaw('count(*)')->whereColumn('user_id', $query->getModel()->getQualifiedKeyName())]))
             ->rowActions([
                 'edit',
-                'delete',
+                new Operation('delete', fn (User $model): bool => !$this->isSelf($model)),
                 new Operation('disable-mfa', fn (User $model): bool => $model->hasMfaEnabled() && !$this->isSelf($model)),
                 new Operation('revoke-passkeys', fn (User $model): bool => (int) $model->getAttribute('passkeys_count') > 0 && !$this->isSelf($model))
             ]);
     }
 
-    protected function onUpdate(UpdateService $service): UpdateService {
-        return $this->visible(parent::onUpdate($service))
+    protected function visibility(): ?Closure {
+        $minimum = $this->minimumManageableId();
+
+        if ($minimum <= User::ROOT) {
+            return null;
+        }
+
+        return function (Builder $query) use ($minimum): void {
+            $query->where($query->getModel()->getQualifiedKeyName(), '>=', $minimum);
+        };
+    }
+
+    protected function writing(InsertService|UpdateService|ImportService $service): InsertService|UpdateService|ImportService {
+        return parent::writing($service)
             ->guard(app(PermissionTree::class)->filter())
             ->guard($this->guardGroups(...));
     }
@@ -169,14 +146,8 @@ class UserController extends CrudController {
     }
 
     private function manageableUser(Request $request): User {
-        $minimum = $this->minimumManageableId();
-        $query = User::query();
-
-        if ($minimum > User::ROOT) {
-            $query->where('id', '>=', $minimum);
-        }
-
-        $model = $query->findOrFail($this->identifier($request));
+        /** @var User $model */
+        $model = $this->scopedQuery()->findOrFail($this->identifier($request));
 
         $this->guardNotSelf($model);
 
@@ -185,17 +156,6 @@ class UserController extends CrudController {
 
     private function minimumManageableId(): int {
         return AdminLevel::of(actor()->requireUser()->id)->minimumManageableId();
-    }
-
-    /**
-     * @template TService of CrudService
-     * @param TService $service
-     * @return TService
-     */
-    private function visible(CrudService $service): CrudService {
-        $minimum = $this->minimumManageableId();
-
-        return $service->when($minimum > User::ROOT, fn (Builder $query) => $query->where($query->getModel()->getQualifiedKeyName(), '>=', $minimum));
     }
 
 }

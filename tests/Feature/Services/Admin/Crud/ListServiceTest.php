@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services\Admin\Crud;
 
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use MatrixPlatform\Columns\Declarations\Definition;
@@ -619,6 +620,100 @@ class ListServiceTest extends FeatureTestCase {
 
         $this->assertSame(['title', 'trinkets_count'], array_column($result['columns'], 'name'));
         $this->assertSame([true, true], array_column($result['columns'], 'default'));
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function counted(array $input): array {
+        app(MetadataRegistry::class)->register(Widget::class, new StubDeclaration(new Metadata('widget')));
+        app(MetadataRegistry::class)->register(Trinket::class, new StubDeclaration(new Metadata('trinket', 'label', 'widget')));
+
+        return (new ListService(Widget::class))
+            ->standalone(true)
+            ->columns(['title', ['name' => 'count(trinkets)', 'op' => 'between'], 'a_count=count(trinkets[label^=a])', 'amount_sum=sum(trinkets.amount)'])
+            ->sorting(['title'])
+            ->list($input);
+    }
+
+    private function countedWidgets(): void {
+        $alpha = $this->widget('Alpha');
+        $gamma = $this->widget('Gamma');
+
+        $this->widget('Beta');
+
+        Trinket::forceCreate(['label' => 'apple', 'amount' => 5, 'widget_id' => $alpha->id]);
+        Trinket::forceCreate(['label' => 'banana', 'amount' => 7, 'widget_id' => $alpha->id]);
+        Trinket::forceCreate(['label' => 'avocado', 'amount' => 1, 'widget_id' => $gamma->id]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function loggedQueries(Closure $run): array {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $run();
+
+        DB::disableQueryLog();
+
+        return array_column(DB::getQueryLog(), 'query');
+    }
+
+    public function test_a_paged_listing_fills_the_aggregates_of_the_page_with_the_same_values(): void {
+        $this->countedWidgets();
+
+        $rows = null;
+        $queries = $this->loggedQueries(function () use (&$rows): void {
+            $rows = $this->counted(['page' => 1, 'size' => 10])['rows'];
+        });
+
+        $expected = [
+            'Alpha' => [2, 1, 12],
+            'Beta' => [0, null, null],
+            'Gamma' => [1, 1, 1]
+        ];
+
+        $this->assertSame($expected, array_combine(array_column($rows, 'title'), array_map(fn (array $row): array => [$row['trinkets_count'], $row['a_count'], $row['amount_sum']], $rows)));
+        $this->assertSame($rows, $this->counted(['page' => 0, 'size' => 0])['rows']);
+
+        $paged = array_values(array_filter($queries, fn (string $query): bool => str_contains($query, 'from "stub_widget"') && str_contains($query, 'limit')));
+
+        $this->assertCount(1, $paged);
+        $this->assertStringNotContainsString('group by', $paged[0]);
+        $this->assertCount(1, array_filter($queries, fn (string $query): bool => str_contains($query, 'group by') && str_contains($query, ' in (')));
+    }
+
+    public function test_sorting_by_an_aggregate_still_joins_it_before_paging(): void {
+        $this->countedWidgets();
+
+        $rows = $this->counted(['page' => 1, 'size' => 10, 'sort' => [['name' => 'trinkets_count', 'direction' => 'desc']]])['rows'];
+
+        $this->assertSame(['Alpha', 'Gamma', 'Beta'], array_column($rows, 'title'));
+        $this->assertSame([2, 1, 0], array_column($rows, 'trinkets_count'));
+    }
+
+    public function test_filtering_by_an_aggregate_still_joins_it_before_paging(): void {
+        $this->countedWidgets();
+
+        $rows = $this->counted(['page' => 1, 'size' => 10, 'filters' => ['trinkets_count' => ['op' => 'between', 'from' => 1, 'to' => 5]]])['rows'];
+
+        $this->assertSame(['Alpha', 'Gamma'], array_column($rows, 'title'));
+        $this->assertSame([12, 1], array_column($rows, 'amount_sum'));
+    }
+
+    public function test_an_empty_page_does_not_query_the_aggregates(): void {
+        $this->countedWidgets();
+
+        $rows = null;
+        $queries = $this->loggedQueries(function () use (&$rows): void {
+            $rows = $this->counted(['page' => 9, 'size' => 10])['rows'];
+        });
+
+        $this->assertSame([], $rows);
+        $this->assertSame([], array_values(array_filter($queries, fn (string $query): bool => str_contains($query, 'group by'))));
     }
 
 }

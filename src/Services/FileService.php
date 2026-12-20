@@ -14,7 +14,7 @@ use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\DriveNodeType;
 use MatrixPlatform\Models\File;
 use MatrixPlatform\Models\User;
-use MatrixPlatform\Services\Admin\DriveService;
+use MatrixPlatform\Services\Admin\DrivePermissionService;
 use Throwable;
 
 class FileService {
@@ -128,8 +128,7 @@ class FileService {
         $nodes = $ids === [] ? [] : DriveNode::query()->whereIn('id', $ids)->get()->keyBy('id')->all();
         $paths = array_values(array_unique(array_map(fn (DriveNode $node): string => File::DRIVE_PREFIX . $node->path, $nodes)));
         $files = $paths === [] ? [] : File::query()->whereIn('path', $paths)->get()->keyBy('path')->all();
-        $drive = app(DriveService::class);
-        $allowed = [];
+        $allowed = app(DrivePermissionService::class)->allowedMany(array_values($nodes), $actor);
         $resolved = [];
 
         foreach ($entries as $entry) {
@@ -145,10 +144,8 @@ class FileService {
                 error('invalid-drive-file');
             }
 
-            if (!array_key_exists($node->id, $allowed)) {
-                $drive->requireAllowed($node, $actor);
-
-                $allowed[$node->id] = true;
+            if (!$allowed[$node->id]) {
+                error('permission-denied', 403);
             }
 
             $path = File::DRIVE_PREFIX . $node->path;

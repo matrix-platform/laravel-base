@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Http\Controllers\Admin;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Routing\Router;
 use Illuminate\Testing\TestResponse;
 use MatrixPlatform\Columns\Declarations\Definition;
@@ -62,6 +63,12 @@ class StagedSublistTest extends FeatureTestCase {
         StagedGadgetController::$inspected = [];
 
         $this->token = UserFactory::new()->createOne(['id' => User::ROOT])->createToken();
+    }
+
+    protected function tearDown(): void {
+        TrinketController::$visibility = null;
+
+        parent::tearDown();
     }
 
     /**
@@ -140,6 +147,21 @@ class StagedSublistTest extends FeatureTestCase {
         $response->assertJsonPath('success', true);
         $this->assertSame([$first->id, $second->id], array_column($response->json('data.rows'), 'id'));
         $this->assertEquals(['id' => $first->id, 'label' => 'first', 'amount' => 10, 'ranking' => 1, 'widget_id' => $widget->id, 'widget_title' => 'Alpha'], $response->json('data.rows.0'));
+    }
+
+    public function test_the_edit_page_applies_the_visibility_of_the_child_controller(): void {
+        $widget = $this->widget('Alpha');
+        $shown = $this->trinket($widget, 'shown', 1);
+
+        $this->trinket($widget, 'hidden', 2);
+
+        TrinketController::$visibility = function (Builder $query): void {
+            $query->where($query->qualifyColumn('label'), '!=', 'hidden');
+        };
+
+        $response = $this->admin("admin/widget/{$widget->id}/staged/trinkets");
+
+        $this->assertSame([$shown->id], array_column($response->json('data.rows'), 'id'));
     }
 
     public function test_the_edit_page_returns_the_list_columns_and_sorting_of_the_child(): void {

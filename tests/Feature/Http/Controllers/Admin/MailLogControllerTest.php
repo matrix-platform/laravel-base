@@ -90,6 +90,10 @@ class MailLogControllerTest extends FeatureTestCase {
     public function test_resend_copies_the_log_and_queues_it(): void {
         $log = $this->schedule();
 
+        $log->status = MessageStatus::Success;
+
+        $log->save();
+
         Queue::fake();
 
         $resentId = $this->send("admin/mail-log/{$log->id}/resend")->json('data.id');
@@ -98,6 +102,15 @@ class MailLogControllerTest extends FeatureTestCase {
         $this->assertSame(MessageStatus::Scheduled, MailLog::query()->whereKey($resentId)->firstOrFail()->status);
 
         Queue::assertPushed(SendMessageJob::class, fn (SendMessageJob $job) => $job->channel === 'mail');
+    }
+
+    public function test_resending_a_log_that_is_still_scheduled_is_refused(): void {
+        $log = $this->mail()->schedule(now()->addDay(), 'alice@example.com', 'welcome', ['name' => 'Alice']);
+        $count = MailLog::query()->count();
+
+        $this->send("admin/mail-log/{$log->id}/resend")->assertJson(['success' => false, 'error' => 'message-still-scheduled']);
+
+        $this->assertSame($count, MailLog::query()->count());
     }
 
     public function test_cancel_marks_a_scheduled_log_as_failed(): void {

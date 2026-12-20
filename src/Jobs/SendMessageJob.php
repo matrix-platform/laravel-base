@@ -77,9 +77,7 @@ class SendMessageJob implements ShouldQueue {
      * @param list<string> $skipped
      */
     private function next(Channel $channel, array $skipped): ?MessageLog {
-        return $channel->model::query()
-            ->where('status', MessageStatus::Scheduled)
-            ->where('schedule_time', '<=', now())
+        return $channel->model::due()
             ->when($skipped !== [], fn ($query) => $query->whereNotIn('provider', $skipped))
             ->orderBy('schedule_time')
             ->orderBy('id')

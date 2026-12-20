@@ -104,6 +104,8 @@ return [
 
     'message-refused-by-provider' => '消息被提供商拒绝',
 
+    'message-still-scheduled' => '消息仍在排程中，不能重新发送',
+
     'message-template-not-found' => '未找到消息模板',
 
     'mfa-already-enabled' => '双重验证已启用',

@@ -4,6 +4,7 @@ namespace Tests\Unit\Support;
 
 use MatrixPlatform\Columns\ColumnType;
 use MatrixPlatform\Columns\Declarations\Definition;
+use MatrixPlatform\Exceptions\ServiceException;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Support\Metadata;
 use MatrixPlatform\Support\MetadataRegistry;
@@ -65,6 +66,27 @@ class MetadataRegistryTest extends TestCase {
 
         $this->assertNotNull($definitions);
         $this->assertSame(ColumnType::Integer, $definitions['ranking']->type);
+    }
+
+    public function test_requiring_returns_the_metadata_and_definitions_of_a_declared_model(): void {
+        $registry = new MetadataRegistry();
+
+        $this->assertSame('username', $registry->requireMetadata(User::class)->title);
+        $this->assertSame(ColumnType::Boolean, $registry->requireDefinitions(User::class)['disabled']->type);
+    }
+
+    public function test_requiring_the_metadata_of_an_undeclared_model_is_refused(): void {
+        $this->expectException(ServiceException::class);
+        $this->expectExceptionMessage('undeclared-model');
+
+        (new MetadataRegistry())->requireMetadata(Widget::class);
+    }
+
+    public function test_requiring_the_definitions_of_an_undeclared_model_is_refused(): void {
+        $this->expectException(ServiceException::class);
+        $this->expectExceptionMessage('undeclared-model');
+
+        (new MetadataRegistry())->requireDefinitions(Widget::class);
     }
 
 }

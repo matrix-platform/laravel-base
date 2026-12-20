@@ -29,7 +29,7 @@ trait ImportsRows {
     }
 
     private function importer(Request $request): ImportService {
-        return $this->onImport($this->prepare(new ImportService($this->model), $request));
+        return $this->onImport($this->service(ImportService::class));
     }
 
 }

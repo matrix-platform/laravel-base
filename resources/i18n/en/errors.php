@@ -104,6 +104,8 @@ return [
 
     'message-refused-by-provider' => 'The provider refused the message',
 
+    'message-still-scheduled' => 'The message is still scheduled and cannot be resent',
+
     'message-template-not-found' => 'Message template not found',
 
     'mfa-already-enabled' => 'Two-factor authentication is already enabled',

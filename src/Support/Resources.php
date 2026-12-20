@@ -40,11 +40,11 @@ class Resources {
         return 'matrix:resources:generation';
     }
 
-    public static function overridesCacheKey(string $version): string {
+    private static function overridesCacheKey(string $version): string {
         return "matrix:resources:overrides:{$version}";
     }
 
-    public static function overridesVersionCacheKey(): string {
+    private static function overridesVersionCacheKey(): string {
         return 'matrix:resources:overrides-version';
     }
 

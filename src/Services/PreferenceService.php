@@ -33,15 +33,7 @@ class PreferenceService {
      * @return array<string, mixed>
      */
     public function mask(Model $identity, array $data): array {
-        foreach ($this->columns($identity) as $column) {
-            $key = $column['name'];
-
-            if ($column['secret'] && array_key_exists($key, $data) && !$this->schema->cleared($data[$key])) {
-                $data[$key] = CfgSchema::MASK;
-            }
-        }
-
-        return $data;
+        return $this->masked($this->columns($identity), $data);
     }
 
     /**
@@ -81,23 +73,7 @@ class PreferenceService {
      * @return array<string, mixed>
      */
     public function settings(Model $identity): array {
-        $columns = $this->columns($identity);
-        $stored = $this->mask($identity, $this->get($identity));
-        $data = [];
-        $defaults = [];
-
-        foreach ($columns as $column) {
-            $key = $column['name'];
-
-            $data[$key] = array_get_value($stored, $key, $column['default']);
-            $defaults[$key] = $column['default'];
-        }
-
-        return [
-            'columns' => $columns,
-            'data' => $data,
-            'default' => $defaults
-        ];
+        return $this->present($identity, $this->get($identity));
     }
 
     /**
@@ -105,9 +81,7 @@ class PreferenceService {
      * @return array<string, mixed>
      */
     public function update(Model $identity, array $input): array {
-        $this->save($identity, array_intersect_key($input, $this->defaults($identity)), true);
-
-        return $this->settings($identity);
+        return $this->present($identity, $this->save($identity, array_intersect_key($input, $this->defaults($identity)), true));
     }
 
     public function value(Model $identity, string $key): mixed {
@@ -157,6 +131,47 @@ class PreferenceService {
             ->where('identity_type', $this->type($identity))
             ->where('identity_id', $identity->getKey())
             ->first();
+    }
+
+    /**
+     * @param list<Column> $columns
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function masked(array $columns, array $data): array {
+        foreach ($columns as $column) {
+            $key = $column['name'];
+
+            if ($column['secret'] && array_key_exists($key, $data) && !$this->schema->cleared($data[$key])) {
+                $data[$key] = CfgSchema::MASK;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $stored
+     * @return array<string, mixed>
+     */
+    private function present(Model $identity, array $stored): array {
+        $columns = $this->columns($identity);
+        $masked = $this->masked($columns, $stored);
+        $data = [];
+        $defaults = [];
+
+        foreach ($columns as $column) {
+            $key = $column['name'];
+
+            $data[$key] = array_get_value($masked, $key, $column['default']);
+            $defaults[$key] = $column['default'];
+        }
+
+        return [
+            'columns' => $columns,
+            'data' => $data,
+            'default' => $defaults
+        ];
     }
 
     private function type(Model $identity): IdentityType {

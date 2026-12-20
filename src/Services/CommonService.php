@@ -54,11 +54,17 @@ class CommonService {
             ->get()
             ->all();
 
-        if ($parent !== null && !$this->rooted($nodes, null, $parent)) {
+        if ($parent !== null && !$this->rooted($nodes, $parent)) {
             return [];
         }
 
-        return $this->branch($nodes, $parent);
+        $children = [];
+
+        foreach ($nodes as $node) {
+            $children[$node->parent_id === null ? '' : $node->parent_id][] = $node;
+        }
+
+        return $this->branch($children, $parent);
     }
 
     /**
@@ -121,21 +127,19 @@ class CommonService {
     }
 
     /**
-     * @param array<int, Menu> $nodes
+     * @param array<int|string, list<Menu>> $children
      * @return list<array<string, mixed>>
      */
-    private function branch(array $nodes, ?int $parent): array {
+    private function branch(array $children, ?int $parent): array {
         $branch = [];
 
-        foreach ($nodes as $node) {
-            if ($node->parent_id === $parent) {
-                $branch[] = [
-                    'id' => $node->id,
-                    'title' => $this->subject->title($node),
-                    'data' => $this->localized($this->variants->variant('menu-data', $node, null), $node->data),
-                    'children' => $this->branch($nodes, $node->id)
-                ];
-            }
+        foreach (array_get_value($children, $parent === null ? '' : $parent, []) as $node) {
+            $branch[] = [
+                'id' => $node->id,
+                'title' => $this->subject->title($node),
+                'data' => $this->localized($this->variants->variant('menu-data', $node, null), $node->data),
+                'children' => $this->branch($children, $node->id)
+            ];
         }
 
         return $branch;
@@ -187,11 +191,25 @@ class CommonService {
     /**
      * @param array<int, Menu> $nodes
      */
-    private function rooted(array $nodes, ?int $parent, int $target): bool {
+    private function rooted(array $nodes, int $target): bool {
+        $keyed = [];
+
         foreach ($nodes as $node) {
-            if ($node->parent_id === $parent && ($node->id === $target || $this->rooted($nodes, $node->id, $target))) {
+            $keyed[$node->id] = $node;
+        }
+
+        $visited = [];
+        $current = $target;
+
+        while (array_key_exists($current, $keyed) && !array_key_exists($current, $visited)) {
+            $visited[$current] = true;
+            $parent = $keyed[$current]->parent_id;
+
+            if ($parent === null) {
                 return true;
             }
+
+            $current = $parent;
         }
 
         return false;

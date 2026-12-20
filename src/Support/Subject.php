@@ -16,7 +16,7 @@ class Subject {
     public function __construct(private MetadataRegistry $registry) {}
 
     public function alias(Model $model): string {
-        return $this->metadata($model)->alias;
+        return $this->registry->requireMetadata($model::class)->alias;
     }
 
     /**
@@ -44,7 +44,7 @@ class Subject {
      * @return BelongsTo<Model, Model>|null
      */
     public function parent(Model $model): ?BelongsTo {
-        $metadata = $this->metadata($model);
+        $metadata = $this->registry->requireMetadata($model::class);
 
         return $metadata->parent === null ? null : $this->relation($model, $metadata->parent);
     }
@@ -98,7 +98,7 @@ class Subject {
     }
 
     public function title(Model $model): ?string {
-        $field = $this->metadata($model)->title;
+        $field = $this->registry->requireMetadata($model::class)->title;
         $definition = array_get_value($this->registry->definitions($model::class), $field);
         $translatable = $definition instanceof Definition && $definition->translatable;
         $value = $model->getAttribute($translatable ? "{$field}__" . app()->getLocale() : $field);
@@ -106,21 +106,11 @@ class Subject {
         return is_scalar($value) ? strval($value) : null;
     }
 
-    private function metadata(Model $model): Metadata {
-        $metadata = $this->registry->of($model::class);
-
-        if ($metadata === null) {
-            error('undeclared-model');
-        }
-
-        return $metadata;
-    }
-
     /**
      * @param array<string, bool> $visited
      */
     private function path(Model $model, array $visited): string {
-        $metadata = $this->metadata($model);
+        $metadata = $this->registry->requireMetadata($model::class);
 
         if ($metadata->parent === null) {
             return $metadata->alias;

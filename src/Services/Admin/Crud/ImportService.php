@@ -126,23 +126,6 @@ class ImportService extends CrudService {
     }
 
     /**
-     * @param array<string, list<int|string>> $carry
-     * @param list<Option> $options
-     * @return array<string, list<int|string>>
-     */
-    private function collect(array $carry, array $options): array {
-        foreach ($options as $option) {
-            if ($option->selectable) {
-                $carry[$option->title][] = $option->id;
-            }
-
-            $carry = $this->collect($carry, $option->children);
-        }
-
-        return $carry;
-    }
-
-    /**
      * @param list<array{name: string, column: Column, title: string}> $fields
      * @param array<mixed> $values
      * @return array{0: array<string, mixed>, 1: array<string, list<string>>}
@@ -211,7 +194,13 @@ class ImportService extends CrudService {
 
         foreach ($narrowed as $column) {
             if ($column->options !== null && !array_key_exists($column->name, $this->lookups)) {
-                $this->options[$column->name] = $this->collect([], $column->options->options($this->model));
+                $ids = [];
+
+                foreach (Option::flatten($column->options->options($this->model)) as $option) {
+                    $ids[$option->title][] = $option->id;
+                }
+
+                $this->options[$column->name] = $ids;
             }
         }
 

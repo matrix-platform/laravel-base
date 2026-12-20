@@ -15,6 +15,10 @@ class MenuNode {
         public readonly ?string $tag
     ) {}
 
+    public function title(): string {
+        return i18n($this->token());
+    }
+
     public function token(): string {
         return "menu/{$this->bundle}.{$this->path}";
     }

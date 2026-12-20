@@ -5,8 +5,6 @@ namespace MatrixPlatform\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use MatrixPlatform\Models\User;
-use MatrixPlatform\Models\UserLogType;
-use MatrixPlatform\Services\Admin\Passkey\PasskeyService;
 use MatrixPlatform\Services\Admin\PasswordService;
 
 class ResetUserPasswordCommand extends Command {
@@ -46,10 +44,10 @@ class ResetUserPasswordCommand extends Command {
         }
 
         DB::transaction(function () use ($user, $password) {
-            app(PasswordService::class)->replace($user, $password);
-            app(PasskeyService::class)->revokeAll($user);
+            $user->password = $password;
+            $user->save();
 
-            $user->writeLog(UserLogType::ChangePassword);
+            app(PasswordService::class)->reset($user);
         });
 
         $this->info('Password updated successfully');

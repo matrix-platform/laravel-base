@@ -3,6 +3,7 @@
 namespace MatrixPlatform\Http\Controllers\Admin;
 
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
@@ -117,7 +118,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action('{id}/copy')]
     public function copy(Request $request): array {
-        return $this->onCopy($this->prepare(new CopyService($this->model), $request))->copy($this->identifier($request));
+        return $this->onCopy($this->service(CopyService::class))->copy($this->identifier($request));
     }
 
     /**
@@ -125,7 +126,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action]
     public function delete(Request $request): array {
-        return $this->onDelete($this->prepare(new DeleteService($this->model), $request))->delete($request->all());
+        return $this->onDelete($this->service(DeleteService::class))->delete($request->all());
     }
 
     /**
@@ -133,7 +134,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action]
     public function export(Request $request): array {
-        return $this->onExport($this->prepare(new ExportService($this->model), $request))->export($request->all());
+        return $this->onExport($this->service(ExportService::class))->export($request->all());
     }
 
     /**
@@ -141,7 +142,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action('{id}')]
     public function get(Request $request): array {
-        return $this->onGet($this->prepare(new GetService($this->model), $request))->get($this->identifier($request));
+        return $this->onGet($this->service(GetService::class))->get($this->identifier($request));
     }
 
     public function historyVisible(int $id): bool {
@@ -153,7 +154,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action]
     public function insert(Request $request): array {
-        $service = $this->onInsert($this->prepare(new InsertService($this->model), $request));
+        $service = $this->onInsert($this->service(InsertService::class));
 
         return $this->persist($request, fn (): array => $service->insert($request->all()));
     }
@@ -163,7 +164,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action('')]
     public function list(Request $request): array {
-        return $this->onList($this->prepare(new ListService($this->model), $request))->list($request->all());
+        return $this->onList($this->service(ListService::class))->list($request->all());
     }
 
     /**
@@ -171,7 +172,40 @@ abstract class CrudController extends BaseController {
      */
     #[Action]
     public function new(Request $request): array {
-        return $this->onNew($this->prepare(new NewService($this->model), $request))->new($request->all());
+        return $this->onNew($this->service(NewService::class))->new($request->all());
+    }
+
+    /**
+     * @return Builder<BaseModel>
+     */
+    public function scopedQuery(): Builder {
+        $query = $this->instance()->newQuery();
+
+        foreach ($this->restrictions() as $restriction) {
+            $restriction($query);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @template TService of CrudService
+     * @param class-string<TService> $class
+     * @param ?array<string, mixed> $params
+     * @return TService
+     */
+    public function service(string $class, ?string $mount = null, ?array $params = null): CrudService {
+        $service = $this->prepare(new $class($this->model), request());
+
+        if ($mount !== null) {
+            $service->mount($mount);
+        }
+
+        if ($params !== null) {
+            $service->params($params);
+        }
+
+        return $service;
     }
 
     /**
@@ -195,7 +229,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action('{id}/update')]
     public function update(Request $request): array {
-        $service = $this->onUpdate($this->prepare(new UpdateService($this->model), $request)->movable($this->movable));
+        $service = $this->onUpdate($this->service(UpdateService::class)->movable($this->movable));
 
         return $this->persist($request, fn (): array => $service->update($this->identifier($request), $request->all()));
     }
@@ -250,7 +284,7 @@ abstract class CrudController extends BaseController {
                 continue;
             }
 
-            if (!$this->complex($definitions[$name])) {
+            if (Presentation::listable($definitions[$name]->presentation)) {
                 $names[] = $this->joined($name);
             }
         }
@@ -287,11 +321,11 @@ abstract class CrudController extends BaseController {
     }
 
     protected function onImport(ImportService $service): ImportService {
-        return $service->columns($this->importing());
+        return $this->writing($service->columns($this->imports === null ? $this->forming() : $this->imports));
     }
 
     protected function onInsert(InsertService $service): InsertService {
-        return $service->columns($this->forming());
+        return $this->writing($service->columns($this->forming()));
     }
 
     protected function onList(ListService $service): ListService {
@@ -313,7 +347,7 @@ abstract class CrudController extends BaseController {
     }
 
     protected function onUpdate(UpdateService $service): UpdateService {
-        return $service->columns($this->updates());
+        return $this->writing($service->columns($this->updates()));
     }
 
     /**
@@ -338,11 +372,12 @@ abstract class CrudController extends BaseController {
      */
     protected function prepare(CrudService $service, Request $request): CrudService {
         $route = $request->route();
+        $mount = $route instanceof Route ? $route->getAction('mount') : null;
 
-        return $service
+        return $this->restrict($service
             ->standalone($this->standalone)
-            ->mount($this->mount)
-            ->params($route instanceof Route ? $route->parameters() : []);
+            ->mount(is_string($mount) ? $mount : $this->mount)
+            ->params($route instanceof Route ? $route->parameters() : []));
     }
 
     protected function ranking(): ?string {
@@ -374,14 +409,28 @@ abstract class CrudController extends BaseController {
         return array_map(fn (string $name): string => in_array($name, $this->readonly, true) ? "!{$name}" : $name, $this->derived());
     }
 
+    /**
+     * @return (Closure(Builder<BaseModel>): void)|null
+     */
+    protected function visibility(): ?Closure {
+        return null;
+    }
+
+    /**
+     * @template TService of InsertService|UpdateService|ImportService
+     * @param TService $service
+     * @return TService
+     */
+    protected function writing(InsertService|UpdateService|ImportService $service): InsertService|UpdateService|ImportService {
+        return $service;
+    }
+
     private function arrangeable(): bool {
         if ($this->arrangeable !== null) {
             return $this->arrangeable;
         }
 
-        $metadata = app(MetadataRegistry::class)->of($this->model);
-
-        return $metadata !== null && $metadata->enable !== null && $metadata->disable !== null;
+        return app(MetadataRegistry::class)->of($this->model)?->schedule() !== null;
     }
 
     private function arranger(Request $request): ArrangeService {
@@ -389,7 +438,7 @@ abstract class CrudController extends BaseController {
             error('data-not-found', 404);
         }
 
-        return $this->onArrange($this->prepare(new ArrangeService($this->model), $request));
+        return $this->onArrange($this->service(ArrangeService::class));
     }
 
     /**
@@ -424,10 +473,6 @@ abstract class CrudController extends BaseController {
         }
 
         return $columns;
-    }
-
-    private function complex(Definition $definition): bool {
-        return is_string($definition->presentation) || in_array($definition->presentation, [Presentation::Composite, Presentation::Password], true);
     }
 
     /**
@@ -474,13 +519,6 @@ abstract class CrudController extends BaseController {
         return $service;
     }
 
-    /**
-     * @return list<string|array<string, mixed>>
-     */
-    private function importing(): array {
-        return $this->imports === null ? $this->forming() : $this->imports;
-    }
-
     private function joined(string $name): string {
         if (!str_ends_with($name, '_id')) {
             return $name;
@@ -498,6 +536,51 @@ abstract class CrudController extends BaseController {
         return $metadata === null ? $name : "{$relation}.{$metadata->title}";
     }
 
+    /**
+     * @return (Closure(Builder<BaseModel>): void)|null
+     */
+    private function lineage(): ?Closure {
+        $subject = app(Subject::class);
+        $model = $this->instance();
+        $foreign = $subject->recursive($model) ? $subject->foreign($model) : null;
+
+        if ($foreign === null) {
+            return null;
+        }
+
+        $standalone = $this->standalone();
+
+        return function (Builder $query) use ($foreign, $standalone): void {
+            $column = $query->qualifyColumn($foreign);
+
+            if ($standalone) {
+                $query->whereNull($column);
+            } else {
+                $query->whereNotNull($column);
+            }
+        };
+    }
+
+    /**
+     * @template TService of CrudService
+     * @param TService $service
+     * @return TService
+     */
+    private function restrict(CrudService $service): CrudService {
+        foreach ($this->restrictions() as $restriction) {
+            $service->scope($restriction);
+        }
+
+        return $service;
+    }
+
+    /**
+     * @return list<Closure(Builder<BaseModel>): void>
+     */
+    private function restrictions(): array {
+        return array_values(array_filter([$this->lineage(), $this->visibility()]));
+    }
+
     private function shown(Definition $definition): bool {
         if ($definition->presentation === Presentation::Hidden) {
             return false;
@@ -511,7 +594,7 @@ abstract class CrudController extends BaseController {
             error('data-not-found', 404);
         }
 
-        return $this->onSort($this->prepare(new SortService($this->model), $request));
+        return $this->onSort($this->service(SortService::class));
     }
 
     /**

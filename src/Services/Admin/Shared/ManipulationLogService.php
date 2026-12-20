@@ -2,14 +2,15 @@
 
 namespace MatrixPlatform\Services\Admin\Shared;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use MatrixPlatform\Columns\ColumnResolver;
 use MatrixPlatform\Columns\Declarations\Definitions;
+use MatrixPlatform\Columns\Options\Option;
 use MatrixPlatform\Columns\Syntax\ColumnParser;
-use MatrixPlatform\Http\Controllers\Admin\CrudController;
 use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\Operator;
-use MatrixPlatform\Routing\ActionRoutes;
 use MatrixPlatform\Support\MetadataRegistry;
 
 class ManipulationLogService {
@@ -21,17 +22,8 @@ class ManipulationLogService {
      */
     public function query(string $prefix, int $id, int $page, int $size): array {
         $class = $this->resolver->permit($prefix, 'query');
-        $record = $class::query()->withoutGlobalScopes()->find($id);
 
-        if ($record !== null) {
-            $this->resolver->belong($prefix, $record);
-        }
-
-        $controller = ActionRoutes::controller($prefix);
-
-        if ($controller !== null && is_a($controller, CrudController::class, true) && !app($controller)->historyVisible($id)) {
-            error('data-not-found', 404);
-        }
+        $this->resolver->visible($prefix, $class, $id);
 
         $model = new $class();
 
@@ -61,31 +53,74 @@ class ManipulationLogService {
             ];
         });
 
-        return ['rows' => $rows, 'options' => $this->options($model), 'pagination' => ['page' => $page, 'size' => $size, 'total' => $total]];
+        return ['rows' => $rows, 'options' => $this->options($model, $logs), 'pagination' => ['page' => $page, 'size' => $size, 'total' => $total]];
     }
 
     /**
-     * @return array<string, mixed>
+     * @param Collection<int, ManipulationLog> $logs
+     * @return array<string, list<Option>>
      */
-    private function options(Model $model): array {
-        $definitions = $this->registry->definitions($model::class);
-
-        if ($definitions === null) {
-            error('undeclared-model');
-        }
-
+    private function options(Model $model, Collection $logs): array {
+        $definitions = $this->registry->requireDefinitions($model::class);
+        $recorded = $this->recorded($logs);
         $parser = new ColumnParser();
         $options = [];
 
         foreach (array_diff(array_keys($definitions), array_keys(Definitions::auditings())) as $name) {
-            $provider = $this->columns->resolve($parser->parse($name), $model)->options;
+            if (!array_key_exists($name, $recorded)) {
+                continue;
+            }
 
-            if ($provider !== null) {
-                $options[$name] = $provider->options(null, true, true);
+            $provider = $this->columns->resolve($parser->parse($name), $model)->options;
+            $pruned = $provider === null ? [] : $this->prune($provider->options(null, true, true), $recorded[$name]);
+
+            if ($pruned !== []) {
+                $options[$name] = $pruned;
             }
         }
 
         return $options;
+    }
+
+    /**
+     * @param list<Option> $options
+     * @param array<string, true> $values
+     * @return list<Option>
+     */
+    private function prune(array $options, array $values): array {
+        $kept = [];
+
+        foreach ($options as $option) {
+            $children = $this->prune($option->children, $values);
+
+            if ($children !== [] || array_key_exists(strval($option->id), $values)) {
+                $kept[] = new Option($children, $option->id, $option->ranking, $option->title, $option->deleted, $option->selectable);
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * @param Collection<int, ManipulationLog> $logs
+     * @return array<string, array<string, true>>
+     */
+    private function recorded(Collection $logs): array {
+        $recorded = [];
+
+        foreach ($logs as $log) {
+            foreach ([$log->before, $log->after] as $snapshot) {
+                foreach (is_array($snapshot) ? $snapshot : [] as $field => $value) {
+                    foreach (Arr::wrap($value) as $item) {
+                        if (is_scalar($item)) {
+                            $recorded[strval($field)][strval($item)] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $recorded;
     }
 
 }

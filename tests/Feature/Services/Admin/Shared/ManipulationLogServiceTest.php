@@ -178,16 +178,58 @@ class ManipulationLogServiceTest extends FeatureTestCase {
         $this->assertNull($row['creator_type']);
     }
 
-    public function test_the_options_carry_the_relation_choices_of_each_column(): void {
+    public function test_the_options_carry_the_relation_choices_recorded_in_the_page(): void {
         $this->declareRelicColumn();
 
-        Relic::forceCreate(['label' => 'kept']);
+        $before = Relic::forceCreate(['label' => 'before']);
+        $after = Relic::forceCreate(['label' => 'after']);
 
-        $widget = Widget::forceCreate(['title' => 'Alpha']);
+        Relic::forceCreate(['label' => 'unused']);
+
+        $widget = Widget::forceCreate(['title' => 'Alpha', 'relic_id' => $before->id]);
+
+        $widget->relic_id = $after->id;
+        $widget->save();
+
         $options = $this->service()->query('widget', $widget->id, 1, 20)['options'];
 
         $this->assertSame(['relic_id'], array_keys($options));
-        $this->assertSame(['kept'], array_map(fn (Option $option): string => $option->title, $options['relic_id']));
+        $this->assertSame(['before', 'after'], array_map(fn (Option $option): string => $option->title, $options['relic_id']));
+    }
+
+    public function test_a_column_with_no_recorded_value_carries_no_options(): void {
+        $this->declareRelicColumn();
+
+        Relic::forceCreate(['label' => 'unused']);
+
+        $widget = Widget::forceCreate(['title' => 'Alpha']);
+
+        $this->assertSame([], $this->service()->query('widget', $widget->id, 1, 20)['options']);
+    }
+
+    public function test_the_options_keep_the_ancestors_of_a_recorded_value(): void {
+        $provider = new class implements OptionProvider {
+
+            /**
+             * @return list<Option>
+             */
+            public function options(?Model $model = null, bool $trashed = false, bool $historic = false): array {
+                return [
+                    new Option([new Option([], 2, 0, 'other'), new Option([], 3, 1, 'recorded')], 1, 0, 'group', selectable: false),
+                    new Option([], 4, 1, 'sibling')
+                ];
+            }
+
+        };
+
+        app(MetadataRegistry::class)->register(Widget::class, new StubDeclaration(new Metadata('widget'), ['relic_id' => Definition::integer(options: $provider)]));
+
+        $widget = Widget::forceCreate(['title' => 'Alpha', 'relic_id' => 3]);
+        $options = $this->service()->query('widget', $widget->id, 1, 20)['options']['relic_id'];
+
+        $this->assertSame(['group'], array_map(fn (Option $option): string => $option->title, $options));
+        $this->assertSame(['recorded'], array_map(fn (Option $option): string => $option->title, $options[0]->children));
+        $this->assertFalse($options[0]->selectable);
     }
 
     public function test_the_options_still_name_a_relation_that_was_soft_deleted_after_the_change(): void {
@@ -226,7 +268,7 @@ class ManipulationLogServiceTest extends FeatureTestCase {
 
         app(MetadataRegistry::class)->register(Widget::class, new StubDeclaration(new Metadata('widget'), ['relic_id' => Definition::integer(options: $provider)]));
 
-        $widget = Widget::forceCreate(['title' => 'Alpha']);
+        $widget = Widget::forceCreate(['title' => 'Alpha', 'relic_id' => 1]);
         $options = $this->service()->query('widget', $widget->id, 1, 20)['options']['relic_id'];
 
         $this->assertSame(['as recorded'], array_map(fn (Option $option): string => $option->title, $options));

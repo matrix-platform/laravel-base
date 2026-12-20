@@ -11,6 +11,11 @@ use ReflectionClass;
 class MetadataRegistry {
 
     /**
+     * @var array<string, ?array<string, Definition>>
+     */
+    private array $definitions = [];
+
+    /**
      * @var array<string, ?Declares>
      */
     private array $resolved = [];
@@ -40,7 +45,11 @@ class MetadataRegistry {
      * @return array<string, Definition>|null
      */
     public function definitions(string $model): ?array {
-        return $this->declares($model)?->definitions();
+        if (!array_key_exists($model, $this->definitions)) {
+            $this->definitions[$model] = $this->declares($model)?->definitions();
+        }
+
+        return $this->definitions[$model];
     }
 
     public function of(string $model): ?Metadata {
@@ -49,6 +58,31 @@ class MetadataRegistry {
 
     public function register(string $model, Declares $declares): void {
         $this->resolved[$model] = $declares;
+
+        unset($this->definitions[$model]);
+    }
+
+    /**
+     * @return array<string, Definition>
+     */
+    public function requireDefinitions(string $model): array {
+        $definitions = $this->definitions($model);
+
+        if ($definitions === null) {
+            error('undeclared-model');
+        }
+
+        return $definitions;
+    }
+
+    public function requireMetadata(string $model): Metadata {
+        $metadata = $this->of($model);
+
+        if ($metadata === null) {
+            error('undeclared-model');
+        }
+
+        return $metadata;
     }
 
     /**

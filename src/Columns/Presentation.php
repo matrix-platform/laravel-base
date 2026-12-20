@@ -15,4 +15,12 @@ enum Presentation: string {
     case Select = 'select';
     case Switch = 'switch';
 
+    public static function concealed(self|string|null $presentation): bool {
+        return $presentation === self::Hidden || $presentation === self::Password;
+    }
+
+    public static function listable(self|string|null $presentation): bool {
+        return !is_string($presentation) && $presentation !== self::Composite && !self::concealed($presentation);
+    }
+
 }

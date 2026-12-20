@@ -8,6 +8,8 @@ use Illuminate\Support\Str;
 use MatrixPlatform\Models\AuthToken;
 use MatrixPlatform\Models\IdentityType;
 use MatrixPlatform\Models\User;
+use MatrixPlatform\Models\UserLogType;
+use MatrixPlatform\Services\Admin\Passkey\PasskeyService;
 use MatrixPlatform\Support\RollbackCallbacks;
 
 class PasswordService {
@@ -35,6 +37,14 @@ class PasswordService {
         $user->save();
 
         $this->revoke($user, $preservedToken);
+    }
+
+    public function reset(User $user): void {
+        $this->revoke($user);
+
+        app(PasskeyService::class)->revokeAll($user);
+
+        $user->writeLog(UserLogType::ChangePassword);
     }
 
     public function revoke(User $user, ?string $preservedToken = null): void {

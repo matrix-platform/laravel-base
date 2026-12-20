@@ -35,7 +35,17 @@ abstract class MessageLogController extends CrudController {
      */
     #[Action('{id}/resend')]
     public function resend(Request $request): array {
-        return ['id' => $this->service->resend($this->identifier($request))->id];
+        $id = $this->identifier($request);
+        $log = $this->instance()
+            ->newQuery()
+            ->whereKey($id)
+            ->firstOrFail();
+
+        if ($log->getAttribute('status') === MessageStatus::Scheduled) {
+            error('message-still-scheduled');
+        }
+
+        return ['id' => $this->service->resend($id)->id];
     }
 
     protected function onList(ListService $service): ListService {

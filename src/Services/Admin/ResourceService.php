@@ -123,7 +123,7 @@ class ResourceService {
         $crumbs = [];
 
         while ($menu !== null) {
-            $crumbs[] = ['title' => i18n($menu->token()), 'path' => $menu->tag === null ? null : $menu->path];
+            $crumbs[] = ['title' => $menu->title(), 'path' => $menu->tag === null ? null : $menu->path];
 
             $menu = $menus->above($menu);
         }
@@ -141,9 +141,7 @@ class ResourceService {
     }
 
     private function heading(): ?string {
-        $menu = app(AdminPermission::class)->getCurrentMenu();
-
-        return $menu === null ? null : i18n($menu->token());
+        return app(AdminPermission::class)->getCurrentMenu()?->title();
     }
 
     private function identify(ResourceGroup $group, string $name): string {

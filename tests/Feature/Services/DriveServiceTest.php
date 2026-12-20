@@ -74,22 +74,18 @@ class DriveServiceTest extends FeatureTestCase {
     }
 
     public function test_groups_creates_one_anchor_per_group_once_and_reuses_the_groups_own_id(): void {
-        $later = GroupFactory::new()->createOne();
-        $earlier = GroupFactory::new()->createOne();
+        $first = GroupFactory::new()->createOne();
+        $second = GroupFactory::new()->createOne();
         $service = $this->service();
-        $member = $this->user($later->id, $earlier->id);
+        $member = $this->user($second->id, $first->id);
 
-        $ids = [$earlier->id, $later->id];
+        $created = $service->groups($member);
+        $reused = $service->groups($member);
 
-        sort($ids);
-
-        $first = $service->groups($member);
-        $second = $service->groups($member);
-
-        $this->assertSame($ids, $first->pluck('id')->all());
-        $this->assertSame($ids, $second->pluck('id')->all());
-        $this->assertSame([$later->title__en], $first->where('id', $later->id)->pluck('name')->all());
-        $this->assertSame([null, null], $first->pluck('parent_id')->all());
+        $this->assertSame([$first->id, $second->id], $created->pluck('id')->all());
+        $this->assertSame([$first->id, $second->id], $reused->pluck('id')->all());
+        $this->assertSame([$first->title__en, $second->title__en], $created->pluck('name')->all());
+        $this->assertSame([null, null], $created->pluck('parent_id')->all());
     }
 
     public function test_children_of_root_is_unaffected_by_home_or_group_creation(): void {
@@ -510,6 +506,34 @@ class DriveServiceTest extends FeatureTestCase {
             ->all();
 
         $this->assertEqualsCanonicalizing(['folder', 'child'], $names);
+    }
+
+    public function test_trashed_looks_up_ancestors_once_per_level_no_matter_how_many_items(): void {
+        $queries = function (int $total): int {
+            $service = $this->service();
+            $owner = $this->user();
+            $folder = $service->createFolder($service->root(), "outer-{$total}", $owner);
+            $inner = $service->createFolder($service->createFolder($folder, 'middle', $owner), 'inner', $owner);
+
+            foreach (range(1, $total) as $index) {
+                $service->trash($service->createFolder($inner, "item-{$index}", $owner), $owner);
+            }
+
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+
+            $this->assertCount($total, $service->trashed($owner, null, true));
+
+            DB::disableQueryLog();
+
+            foreach (DriveNode::onlyTrashed()->get() as $node) {
+                $node->forceDelete();
+            }
+
+            return count(array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains($query['query'], 'base_drive_node')));
+        };
+
+        $this->assertSame($queries(1), $queries(4));
     }
 
     public function test_restore_still_refuses_a_child_while_its_parent_stays_trashed(): void {

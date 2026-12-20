@@ -5,6 +5,7 @@ namespace MatrixPlatform\Http\Controllers\Admin;
 use MatrixPlatform\Columns\Declarations\Variant;
 use MatrixPlatform\Models\Block;
 use MatrixPlatform\Models\BlockItem;
+use MatrixPlatform\Services\Admin\Crud\ImportService;
 use MatrixPlatform\Services\Admin\Crud\InsertService;
 use MatrixPlatform\Services\Admin\Crud\UpdateService;
 use MatrixPlatform\Support\BlockDataGuard;
@@ -40,12 +41,8 @@ class BlockItemController extends CrudController {
         return parent::callAction($method, $parameters);
     }
 
-    protected function onInsert(InsertService $service): InsertService {
-        return parent::onInsert($service)->guard($this->inspect(...));
-    }
-
-    protected function onUpdate(UpdateService $service): UpdateService {
-        return parent::onUpdate($service)->guard($this->inspect(...));
+    protected function writing(InsertService|UpdateService|ImportService $service): InsertService|UpdateService|ImportService {
+        return parent::writing($service)->guard($this->inspect(...));
     }
 
     private function inspect(BlockItem $item): void {

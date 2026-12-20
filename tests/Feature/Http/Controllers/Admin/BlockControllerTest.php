@@ -451,6 +451,7 @@ class BlockControllerTest extends FeatureTestCase {
      */
     public static function goodImages(): array {
         return [
+            'avif' => ['image/avif'],
             'gif' => ['image/gif'],
             'jpg' => ['image/jpeg'],
             'png' => ['image/png'],

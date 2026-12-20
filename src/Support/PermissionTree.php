@@ -72,7 +72,7 @@ class PermissionTree implements OptionProvider {
         foreach ($sections as $key => $items) {
             $header = $key === '' ? null : $this->nodes()[$key];
 
-            $options[] = new Option($items, $key, $this->ranking($header), $header === null ? '' : i18n($header->token()));
+            $options[] = new Option($items, $key, $this->ranking($header), $header === null ? '' : $header->title());
         }
 
         return $options;
@@ -138,7 +138,7 @@ class PermissionTree implements OptionProvider {
             $items[] = $this->entry($grants, $children, $child);
         }
 
-        return new Option($items, $node->path, $this->ranking($node), i18n($node->token()));
+        return new Option($items, $node->path, $this->ranking($node), $node->title());
     }
 
     private function grantedToEveryone(MenuNode $node): bool {

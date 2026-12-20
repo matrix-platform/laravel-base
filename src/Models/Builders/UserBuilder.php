@@ -13,4 +13,21 @@ class UserBuilder extends BaseBuilder {
         return $this->where('disabled', false)->whereActive();
     }
 
+    /**
+     * @param list<int> $ids
+     */
+    public function whereInGroups(array $ids): static {
+        if ($ids === []) {
+            return $this->whereRaw('1 = 0');
+        }
+
+        $column = $this->qualifyColumn('group_ids');
+
+        return $this->where(function (self $query) use ($column, $ids): void {
+            foreach ($ids as $id) {
+                $query->orWhereJsonContains($column, $id);
+            }
+        });
+    }
+
 }

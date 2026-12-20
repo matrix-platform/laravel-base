@@ -40,7 +40,7 @@ use MatrixPlatform\Http\Middleware\EnvelopeMiddleware;
 use MatrixPlatform\Routing\ActionRoutes;
 
 Route::middleware(['locale-api', 'encrypted-api', 'envelope-api'])->group(function () {
-    Route::prefix(config('matrix.admin-api-prefix'))->group(function () {
+    Route::prefix(ActionRoutes::adminPrefix())->group(function () {
         ActionRoutes::mount('i18n', I18nController::class);
 
         Route::prefix('auth')->group(function () {

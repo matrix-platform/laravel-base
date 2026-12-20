@@ -107,16 +107,12 @@ class UserTest extends FeatureTestCase {
     }
 
     public function test_groups_lists_the_accounts_groups_by_id_and_skips_one_that_is_gone(): void {
-        $later = GroupFactory::new()->createOne();
-        $earlier = GroupFactory::new()->createOne();
-        $ids = [$earlier->id, $later->id];
+        $first = GroupFactory::new()->createOne();
+        $second = GroupFactory::new()->createOne();
+        $user = UserFactory::new()->createOne(['group_ids' => [$second->id, $first->id, $second->id + 1000]]);
 
-        sort($ids);
-
-        $user = UserFactory::new()->createOne(['group_ids' => [$later->id, $earlier->id, max($ids) + 1000]]);
-
-        $this->assertSame($ids, $user->groups()->pluck('id')->all());
-        $this->assertTrue($user->inGroup($later->id));
+        $this->assertSame([$first->id, $second->id], $user->groups()->pluck('id')->all());
+        $this->assertTrue($user->inGroup($second->id));
     }
 
     public function test_logins_keep_only_the_login_logs_of_the_user(): void {

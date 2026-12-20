@@ -44,10 +44,10 @@ trait StagesChildren {
         $this->stagedPermits($child, $prefix, 'query', 'insert', 'update', 'delete');
 
         $id = $this->optionalString($request, 'id');
-        $updater = $child->onUpdate($this->stagedPrepare(new UpdateService($child->instance()::class), $prefix, $request, $foreign, $parent));
+        $updater = $this->stagedUpdater($child, $prefix, $request, $foreign, $parent);
         $rows = $updater->rows($child->sortable() ? $this->stagedRanking($child) : null);
         $columns = $id === null
-            ? $child->onInsert($this->stagedPrepare(new InsertService($child->instance()::class), $prefix, $request, $foreign, $parent))->form($request->input('data'))
+            ? $this->stagedInserter($child, $prefix, $request, $foreign, $parent)->form($request->input('data'))
             : $updater->form($id, $request->input('data'));
         $listing = $this->stagedListing($child, $prefix, $request, $foreign, $parent);
         $key = $child->instance()->getKeyName();
@@ -72,7 +72,7 @@ trait StagesChildren {
             if ($child instanceof WritesStagedRows) {
                 $data = $request->input('data');
                 $data = is_array($data) ? $data : [];
-                $updater = $child->onUpdate($this->stagedPrepare(new UpdateService($child->instance()::class), $prefix, $request, $foreign, $parent));
+                $updater = $this->stagedUpdater($child, $prefix, $request, $foreign, $parent);
 
                 DB::beginTransaction();
 
@@ -89,9 +89,9 @@ trait StagesChildren {
             }
 
             if ($id === null) {
-                $child->onInsert($this->stagedPrepare(new InsertService($child->instance()::class), $prefix, $request, $foreign, $parent))->check($request->input('data'));
+                $this->stagedInserter($child, $prefix, $request, $foreign, $parent)->check($request->input('data'));
             } else {
-                $child->onUpdate($this->stagedPrepare(new UpdateService($child->instance()::class), $prefix, $request, $foreign, $parent))->check($id, $request->input('data'));
+                $this->stagedUpdater($child, $prefix, $request, $foreign, $parent)->check($id, $request->input('data'));
             }
 
             return [];
@@ -107,7 +107,7 @@ trait StagesChildren {
 
         $this->stagedPermits($child, $prefix, 'insert');
 
-        $columns = $child->onInsert($this->stagedPrepare(new InsertService($child->instance()::class), $prefix, $request, $foreign, null))->form($request->input('data'));
+        $columns = $this->stagedInserter($child, $prefix, $request, $foreign, null)->form($request->input('data'));
 
         return $this->stagedForm($child, $prefix, $columns, [], null);
     }
@@ -122,7 +122,7 @@ trait StagesChildren {
         $this->stagedPermits($child, $prefix, 'insert');
 
         return $this->stagedValidated(function () use ($child, $prefix, $foreign, $request): array {
-            $child->onInsert($this->stagedPrepare(new InsertService($child->instance()::class), $prefix, $request, $foreign, null))->check($request->input('data'));
+            $this->stagedInserter($child, $prefix, $request, $foreign, null)->check($request->input('data'));
 
             return [];
         });
@@ -315,6 +315,10 @@ trait StagesChildren {
         ];
     }
 
+    private function stagedInserter(CrudController $child, string $prefix, Request $request, string $foreign, ?Model $parent): InsertService {
+        return $child->onInsert($child->service(InsertService::class, $prefix, $this->stagedParams($request, $foreign, $parent)));
+    }
+
     /**
      * @param array<string, mixed> $row
      * @param list<array<array-key, mixed>> $listed
@@ -334,7 +338,7 @@ trait StagesChildren {
      * @return array{columns: mixed, sorting: mixed, rows: list<array<array-key, mixed>>}
      */
     private function stagedListing(CrudController $child, string $prefix, Request $request, string $foreign, Model $parent, mixed $id = null): array {
-        $service = $child->onList($this->stagedPrepare(new ListService($child->instance()::class), $prefix, $request, $foreign, $parent))
+        $service = $child->onList($child->service(ListService::class, $prefix, $this->stagedParams($request, $foreign, $parent)))
             ->pageActions([])
             ->rowActions([])
             ->when($id !== null, fn (Builder $query) => $query->whereKey($id));
@@ -348,8 +352,22 @@ trait StagesChildren {
         ];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function stagedParams(Request $request, string $foreign, ?Model $parent): array {
+        $route = $request->route();
+        $params = Arr::except($route instanceof Route ? $route->parameters() : [], ['id', 'key']);
+
+        if ($parent !== null) {
+            $params[$foreign] = $parent->getKey();
+        }
+
+        return $params;
+    }
+
     private function stagedParent(Request $request): Model {
-        $parent = $this->onUpdate($this->prepare(new UpdateService($this->model), $request))->find($this->identifier($request));
+        $parent = $this->onUpdate($this->service(UpdateService::class))->find($this->identifier($request));
 
         app(StagedContext::class)->model = $parent;
 
@@ -366,25 +384,6 @@ trait StagesChildren {
         }
 
         error('permission-denied', 403);
-    }
-
-    /**
-     * @template TService of CrudService
-     * @param TService $service
-     * @return TService
-     */
-    private function stagedPrepare(CrudService $service, string $prefix, Request $request, string $foreign, ?Model $parent): CrudService {
-        $route = $request->route();
-        $params = Arr::except($route instanceof Route ? $route->parameters() : [], ['id', 'key']);
-
-        if ($parent !== null) {
-            $params[$foreign] = $parent->getKey();
-        }
-
-        return $service
-            ->standalone(false)
-            ->mount($prefix)
-            ->params($params);
     }
 
     private function stagedRanking(CrudController $child): string {
@@ -429,17 +428,37 @@ trait StagesChildren {
         $errors = [];
 
         if ($parent === null) {
+            if ($rows === []) {
+                return $errors;
+            }
+
+            $inserter = $this->stagedInserter($child, $prefix, $request, $foreign, null);
+
             foreach ($rows as $index => [, $row]) {
-                $errors = array_merge($errors, $this->stagedAttempt(fn () => $child->onInsert($this->stagedPrepare(new InsertService($child->instance()::class), $prefix, $request, $foreign, null))->check($row), "{$key}.{$index}"));
+                $errors = array_merge($errors, $this->stagedAttempt(fn () => $inserter->check($row), "{$key}.{$index}"));
             }
 
             return $errors;
         }
 
+        if ($child instanceof WritesStagedRows) {
+            $delete = fn (string $id) => $child->stagedDeleteRow($id);
+            $update = fn (string $id, array $row) => $child->stagedUpdateRow($id, $row);
+            $insert = fn (array $row): mixed => $child->stagedInsertRow($row)->getKey();
+        } else {
+            $deleter = $deletes === [] ? null : $child->onDelete($child->service(DeleteService::class, $prefix, $this->stagedParams($request, $foreign, $parent)));
+            $updater = $updated === [] ? null : $this->stagedUpdater($child, $prefix, $request, $foreign, $parent);
+            $inserter = $inserted === [] ? null : $this->stagedInserter($child, $prefix, $request, $foreign, $parent);
+
+            $delete = fn (string $id) => $deleter?->delete(['id' => [$id]]);
+            $update = fn (string $id, array $row) => $updater?->update($id, $row);
+            $insert = fn (array $row): mixed => $inserter?->insert($row)['id'];
+        }
+
         foreach ($deletes as $id) {
             $id = is_scalar($id) ? strval($id) : '';
 
-            $errors = array_merge($errors, $this->stagedAttempt(fn () => $child instanceof WritesStagedRows ? $child->stagedDeleteRow($id) : $child->onDelete($this->stagedPrepare(new DeleteService($child->instance()::class), $prefix, $request, $foreign, $parent))->delete(['id' => [$id]]), "{$key}.delete.{$id}", true));
+            $errors = array_merge($errors, $this->stagedAttempt(fn () => $delete($id), "{$key}.delete.{$id}", true));
         }
 
         $ids = [];
@@ -447,12 +466,12 @@ trait StagesChildren {
         foreach ($updated as $index => [$id, $row]) {
             $ids[$index] = strval($id);
 
-            $errors = array_merge($errors, $this->stagedAttempt(fn () => $child instanceof WritesStagedRows ? $child->stagedUpdateRow(strval($id), $row) : $child->onUpdate($this->stagedPrepare(new UpdateService($child->instance()::class), $prefix, $request, $foreign, $parent))->update(strval($id), $row), "{$key}.{$index}"));
+            $errors = array_merge($errors, $this->stagedAttempt(fn () => $update(strval($id), $row), "{$key}.{$index}"));
         }
 
         foreach ($inserted as $index => [, $row]) {
-            $errors = array_merge($errors, $this->stagedAttempt(function () use ($child, $prefix, $request, $foreign, $parent, $row, $index, &$ids): void {
-                $created = $child instanceof WritesStagedRows ? $child->stagedInsertRow($row)->getKey() : $child->onInsert($this->stagedPrepare(new InsertService($child->instance()::class), $prefix, $request, $foreign, $parent))->insert($row)['id'];
+            $errors = array_merge($errors, $this->stagedAttempt(function () use ($insert, $row, $index, &$ids): void {
+                $created = $insert($row);
 
                 $ids[$index] = strval(is_scalar($created) ? $created : '');
             }, "{$key}.{$index}"));
@@ -476,13 +495,15 @@ trait StagesChildren {
             }
         }
 
-        return $this->stagedAttempt(fn () => $child->onSort($this->stagedPrepare(new SortService($child->instance()::class), $prefix, $request, $foreign, $parent))->sort(['order' => $sequence]), $key, true);
+        return $this->stagedAttempt(fn () => $child->onSort($child->service(SortService::class, $prefix, $this->stagedParams($request, $foreign, $parent)))->sort(['order' => $sequence]), $key, true);
     }
 
     private function stagedTitle(string $prefix): ?string {
-        $menu = app(Menus::class)->node($prefix);
+        return app(Menus::class)->node($prefix)?->title();
+    }
 
-        return $menu === null ? null : i18n($menu->token());
+    private function stagedUpdater(CrudController $child, string $prefix, Request $request, string $foreign, ?Model $parent): UpdateService {
+        return $child->onUpdate($child->service(UpdateService::class, $prefix, $this->stagedParams($request, $foreign, $parent)));
     }
 
     /**

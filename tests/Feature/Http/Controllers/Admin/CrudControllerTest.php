@@ -826,6 +826,27 @@ class CrudControllerTest extends FeatureTestCase {
         $this->assertNull(Widget::query()->sole()->secret);
     }
 
+    public function test_the_writing_guards_cover_both_insert_and_import(): void {
+        Route::middleware(['envelope-api', 'user-api'])->prefix('admin/widget')->group(fn () => ActionRoutes::scan(ImportingWidgetController::class));
+
+        $this->admin('admin/widget/insert', ['title' => 'Forbidden', 'secret' => null, 'enable_time' => null])->assertJsonPath('fields.title', ['forbidden']);
+
+        $this->admin('admin/widget/import', ['rows' => [['row' => 2, 'values' => ['title' => 'Forbidden']]]])
+            ->assertJsonPath('rows', [['row' => 2, 'fields' => ['title' => ['forbidden']]]]);
+
+        $this->assertSame(0, Widget::query()->count());
+    }
+
+    public function test_the_route_mount_moves_the_action_urls_without_a_mount_property(): void {
+        Route::middleware(['envelope-api', 'user-api'])->prefix('admin')->group(fn () => ActionRoutes::mount('widget/{widget_id}/trinket', WidgetController::class));
+
+        $alpha = $this->widget('Alpha');
+
+        $response = $this->admin("admin/widget/{$alpha->id}/trinket");
+
+        $this->assertSame(['widget/{widget_id}/trinket/{id}'], array_column(array_filter($response->json('data.actions.row'), fn (array $action): bool => $action['type'] === 'edit'), 'url'));
+    }
+
     public function test_a_mount_moves_the_action_urls_of_the_controller(): void {
         Route::middleware(['envelope-api', 'user-api'])->prefix('admin/widget')->group(fn () => ActionRoutes::scan(MountedWidgetController::class));
 

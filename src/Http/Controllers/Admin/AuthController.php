@@ -5,6 +5,7 @@ namespace MatrixPlatform\Http\Controllers\Admin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use MatrixPlatform\Attributes\Action;
+use MatrixPlatform\Http\Controllers\Admin\Concerns\ConfirmsPassword;
 use MatrixPlatform\Http\Controllers\BaseController;
 use MatrixPlatform\Http\IdentityToken;
 use MatrixPlatform\Models\IdentityType;
@@ -13,13 +14,14 @@ use MatrixPlatform\Models\UserLogType;
 use MatrixPlatform\Services\Admin\AuthService;
 use MatrixPlatform\Services\Admin\MfaService;
 use MatrixPlatform\Services\Admin\Passkey\PasskeyService;
-use MatrixPlatform\Services\Admin\PasswordService;
 
 class AuthController extends BaseController {
 
+    use ConfirmsPassword;
+
     private const TRUST_COOKIE = 'matrix-mfa-trust';
 
-    public function __construct(private AuthService $service, private MfaService $mfa, private PasswordService $passwords, private PasskeyService $passkeys) {}
+    public function __construct(private AuthService $service, private MfaService $mfa, private PasskeyService $passkeys) {}
 
     /**
      * @return array<string, mixed>|null
@@ -41,11 +43,7 @@ class AuthController extends BaseController {
 
     #[Action('mfa/disable')]
     public function disableMfa(Request $request): void {
-        $request->validate(['password' => ['required']]);
-
-        $user = actor()->requireUser();
-
-        $this->passwords->confirm($user, $request->string('password')->value(), 'password');
+        $user = $this->confirmedUser($request);
 
         $this->mfa->disable($user);
 
@@ -152,11 +150,7 @@ class AuthController extends BaseController {
      */
     #[Action('mfa/setup')]
     public function setupMfa(Request $request): array {
-        $request->validate(['password' => ['required']]);
-
-        $user = actor()->requireUser();
-
-        $this->passwords->confirm($user, $request->string('password')->value(), 'password');
+        $user = $this->confirmedUser($request);
 
         return $this->mfa->setup($user);
     }

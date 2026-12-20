@@ -4,6 +4,7 @@ namespace MatrixPlatform\Support;
 
 use Illuminate\Routing\Route;
 use MatrixPlatform\Models\User;
+use MatrixPlatform\Routing\ActionRoutes;
 
 class AdminPermission {
 
@@ -69,7 +70,7 @@ class AdminPermission {
                 'group' => $menu->group,
                 'tag' => $menu->tag,
                 'blank' => $menu->blank,
-                'title' => i18n($menu->token())
+                'title' => $menu->title()
             ];
         }
 
@@ -142,9 +143,8 @@ class AdminPermission {
     }
 
     private function resolve(): ?MenuNode {
-        $configured = config('matrix.admin-api-prefix');
         $route = request()->route();
-        $prefix = (is_string($configured) ? $configured : '') . '/';
+        $prefix = ActionRoutes::adminPrefix() . '/';
         $uri = $route instanceof Route ? $route->uri() : '';
 
         if (!str_starts_with($uri, $prefix)) {

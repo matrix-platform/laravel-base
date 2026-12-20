@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use MatrixPlatform\Attributes\Declared;
+use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\Builders\UserBuilder;
 use MatrixPlatform\Models\Casts\PermissionMap;
 use MatrixPlatform\Models\Declarations\UserDeclaration;
@@ -67,9 +68,7 @@ class User extends BaseModel {
      * @param list<int> $ids
      */
     public function assignGroups(array $ids): bool {
-        $existing = Group::query()
-            ->whereKey($ids)
-            ->orderBy('id')
+        $existing = $this->groupQuery($ids)
             ->pluck('id')
             ->all();
 
@@ -87,13 +86,6 @@ class User extends BaseModel {
     }
 
     /**
-     * @return list<int>
-     */
-    public function groupIds(): array {
-        return $this->group_ids ?: [];
-    }
-
-    /**
      * @return Collection<int, Group>
      */
     public function groups(): Collection {
@@ -103,10 +95,7 @@ class User extends BaseModel {
             return new Collection();
         }
 
-        return Group::query()
-            ->whereKey($ids)
-            ->orderBy('id')
-            ->get();
+        return $this->groupQuery($ids)->get();
     }
 
     public function hasMfaEnabled(): bool {
@@ -162,6 +151,23 @@ class User extends BaseModel {
             'permissions' => PermissionMap::class,
             'secret' => 'encrypted'
         ];
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function groupIds(): array {
+        return $this->group_ids ?: [];
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return BaseBuilder<Group>
+     */
+    private function groupQuery(array $ids): BaseBuilder {
+        return Group::query()
+            ->whereKey($ids)
+            ->orderBy('id');
     }
 
 }

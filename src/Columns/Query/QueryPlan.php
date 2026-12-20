@@ -3,6 +3,7 @@
 namespace MatrixPlatform\Columns\Query;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,6 +27,11 @@ class QueryPlan {
     private array $joins = [];
 
     /**
+     * @var array<string, Join>
+     */
+    private array $postponed = [];
+
+    /**
      * @var array<string, Builder<Model>>
      */
     private array $relations = [];
@@ -37,9 +43,11 @@ class QueryPlan {
 
     /**
      * @param list<Column> $columns
+     * @param list<string> $deferrable
      */
-    public function __construct(private Model $root, private array $columns, private ?string $required = null) {
+    public function __construct(private Model $root, private array $columns, private ?string $required = null, array $deferrable = []) {
         $this->build();
+        $this->postpone($deferrable);
     }
 
     /**
@@ -87,6 +95,35 @@ class QueryPlan {
     }
 
     /**
+     * @param Collection<int, Model> $models
+     */
+    public function fill(Collection $models): void {
+        $keys = $models->modelKeys();
+
+        foreach ($this->postponed as $join) {
+            [$sub, $top] = $this->subquery($join);
+
+            $found = $keys === [] ? [] : $sub
+                ->whereIn("{$top->alias}.{$top->key}", $keys)
+                ->get()
+                ->keyBy($top->key)
+                ->all();
+
+            foreach ($models as $model) {
+                $row = array_get_value($found, $model->getKey());
+                $values = [];
+
+                foreach ($join->aggregates as $aggregate) {
+                    $value = is_object($row) ? $row->{$aggregate->name} : null;
+                    $values[$aggregate->name] = $value === null && $aggregate->aggregate === 'count' && $aggregate->conditions === [] ? 0 : $value;
+                }
+
+                $model->setRawAttributes([...$model->getAttributes(), ...$values], true);
+            }
+        }
+    }
+
+    /**
      * @return Builder<Model>
      */
     public function projection(): Builder {
@@ -98,7 +135,7 @@ class QueryPlan {
         }
 
         foreach ($this->columns as $column) {
-            if ($column->virtual) {
+            if ($column->virtual || $this->deferred($column->name)) {
                 continue;
             }
 
@@ -131,6 +168,10 @@ class QueryPlan {
      */
     private function apply(Builder $query): void {
         foreach ($this->joins as $join) {
+            if (array_key_exists($join->alias, $this->postponed)) {
+                continue;
+            }
+
             if ($join->aggregates !== []) {
                 [$sub, $top] = $this->subquery($join);
 
@@ -223,6 +264,18 @@ class QueryPlan {
         }
     }
 
+    private function deferred(string $name): bool {
+        foreach ($this->postponed as $join) {
+            foreach ($join->aggregates as $aggregate) {
+                if ($aggregate->name === $name) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param Relation<Model, Model, mixed> $relation
      * @return array{string, string}
@@ -241,6 +294,19 @@ class QueryPlan {
         }
 
         error('invalid-column-expression');
+    }
+
+    /**
+     * @param list<string> $deferrable
+     */
+    private function postpone(array $deferrable): void {
+        foreach ($this->joins as $alias => $join) {
+            $names = array_map(fn (Aggregate $aggregate): string => $aggregate->name, $join->aggregates);
+
+            if ($names !== [] && $join->target === $this->table() && $join->foreign === $this->root->getKeyName() && array_diff($names, $deferrable) === []) {
+                $this->postponed[$alias] = $join;
+            }
+        }
     }
 
     private function quote(string $value): string {

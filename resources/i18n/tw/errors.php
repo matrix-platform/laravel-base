@@ -104,6 +104,8 @@ return [
 
     'message-refused-by-provider' => '訊息被供應商拒絕',
 
+    'message-still-scheduled' => '訊息仍在排程中，不能重新發送',
+
     'message-template-not-found' => '查無訊息樣板',
 
     'mfa-already-enabled' => '雙因子驗證已經啟用',

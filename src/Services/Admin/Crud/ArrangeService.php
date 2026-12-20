@@ -100,7 +100,7 @@ class ArrangeService extends CrudService {
         $enabled = array_flip($order);
 
         foreach ($models as $id => $model) {
-            $this->apply($model, isset($enabled[$id]));
+            Schedule::toggle($model, $this->enable, $this->disable, isset($enabled[$id]));
 
             $this->inspect($model);
 
@@ -108,24 +108,6 @@ class ArrangeService extends CrudService {
         }
 
         return ['id' => $order];
-    }
-
-    private function apply(Model $model, bool $enable): void {
-        if ($enable === $this->enabled($model)) {
-            return;
-        }
-
-        if ($enable) {
-            $model->setAttribute($this->enable, now());
-
-            $disable = $model->getAttribute($this->disable);
-
-            if ($disable !== null && !Schedule::future($disable)) {
-                $model->setAttribute($this->disable, null);
-            }
-        } else {
-            $model->setAttribute($this->disable, now());
-        }
     }
 
     private function enabled(Model $model): bool {

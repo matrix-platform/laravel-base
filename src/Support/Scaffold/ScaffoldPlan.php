@@ -166,10 +166,6 @@ class ScaffoldPlan {
         return $notes;
     }
 
-    private static function quote(string $value): string {
-        return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
-    }
-
     /**
      * @param array<string, ResolvedColumn> $columns
      * @return array{relation: string, column: string, modelClass: class-string<Model>, prefix: string}
@@ -307,7 +303,7 @@ class ScaffoldPlan {
             return ['entries' => ''];
         }
 
-        $lines = array_map(fn (string $name): string => "    '{$name}' => " . self::quote(strval(array_get_value($labels, $name, "TODO: {$name}"))) . ',', $this->customFields);
+        $lines = array_map(fn (string $name): string => "    '{$name}' => " . var_export(strval(array_get_value($labels, $name, "TODO: {$name}")), true) . ',', $this->customFields);
 
         return ['entries' => "\n" . implode("\n\n", $lines) . "\n"];
     }

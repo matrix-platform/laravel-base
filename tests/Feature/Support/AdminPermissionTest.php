@@ -272,6 +272,14 @@ class AdminPermissionTest extends FeatureTestCase {
         $this->assertNotNull($this->permission(User::ROOT)->getCurrentMenu());
     }
 
+    public function test_slashes_around_the_configured_prefix_are_ignored(): void {
+        config()->set('matrix.admin-api-prefix', '/backend/');
+
+        $this->route('backend/user');
+
+        $this->assertNotNull($this->permission(User::ROOT)->getCurrentMenu());
+    }
+
     public function test_the_prefix_must_match_from_the_start_of_the_uri(): void {
         $this->route('xadmin/user');
 

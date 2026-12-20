@@ -36,27 +36,21 @@ class RelationOptions implements OptionProvider {
         $subject = app(Subject::class);
 
         while (true) {
-            $metadata = $registry->of($current::class);
-
-            if ($metadata === null) {
-                error('undeclared-model');
-            }
+            $metadata = $registry->requireMetadata($current::class);
 
             $relation = $subject->parent($current);
             $foreign = $relation?->getForeignKeyName();
             $owner = $relation === null ? null : $relation->getRelated()::class;
 
             $query = $current::query();
-            $enable = $metadata->enable;
-            $disable = $metadata->disable;
-            $scheduled = !$trashed && $this->active && $query instanceof BaseBuilder && $enable !== null && $disable !== null;
+            $schedule = !$trashed && $this->active && $query instanceof BaseBuilder ? $metadata->schedule() : null;
 
             if ($trashed) {
                 $query->withoutGlobalScope(SoftDeletingScope::class);
             }
 
             foreach ($query->get() as $item) {
-                $active = !$scheduled || Schedule::isEnabled($item, strval($enable), strval($disable));
+                $active = $schedule === null || Schedule::isEnabled($item, ...$schedule);
                 $selectable = $current::class === $this->related && ($active || ($selected !== null && strval($this->identifier($item)) === $selected));
 
                 $mapping[$this->key($owner, $foreign === null ? null : $item->getAttribute($foreign))][] = [$item::class, $this->option($subject, $item, $selectable), $active];

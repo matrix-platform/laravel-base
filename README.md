@@ -535,7 +535,7 @@ translatable 的子欄位就是一個 `translatable: true` 的普通 column,前�
 
 - **型別只收 `options/block-module` 清單裡的值**,`page-content`(`Block::PAGE_CONTENT`)除外 —— 它標記頁面固定內容在區塊序列中的位置,只能由 seeder 預建;已有的 `page-content` 可以編輯、排序、上下架,但複製、刪除回 `page-content-locked`。
 - **新增表單的預設值**:任何 composite 欄位(`block-data`、`page-data`、`menu-data`……)的 `Variant` 同時實作 `Presets`(`defaults(): array`,子欄位名 => 值)時,`new` 會把它們以 `{欄位}__{子欄位}` 補進沒帶的輸入(由 `NewService` 處理),只影響表單、不影響驗證。
-- **`data` 在驗證規則之外還會檢查**(`BlockDataGuard`,新增與修改都會):`BundleOptions` 選單的值必須在選項內(空白交給 `required`),`DriveImage` 限 JPG / PNG / GIF / WebP / SVG(不限大小)(`validation.image-invalid`)。
+- **`data` 在驗證規則之外還會檢查**(`BlockDataGuard`,新增與修改都會):`BundleOptions` 選單的值必須在選項內(空白交給 `required`),`DriveImage` 限 JPG / PNG / GIF / WebP / AVIF / SVG(不限大小)(`validation.image-invalid`)。
 - **區塊複製連同子項目**,複本排在最後、預設隱藏,連帶複製的子項目沿用來源子項目的上下架狀態。區塊與子項目的 `copy` 節點(`page/{page_id}/block/{id}/copy`、`page/{page_id}/block/{block_id}/item/{id}/copy`)由套件選單直接登記,和其他資源預設不開 `copy` 不同;宿主不要複製時在選單設為 `null`。
 - **只有父區塊型別有註冊 `block-item-data` 的區塊有子項目**,其餘整組子項目端點回 404 `data-not-found`。子項目表單不顯示上下架,新增與複製後預設隱藏,由清單上架。
 
@@ -644,21 +644,39 @@ public function new(Request $request): array {
 }
 ```
 
+#### 資料可見範圍
+
+controller 覆寫 `visibility()` 回傳一個套在查詢上的 closure(不限制就回 `null`),由 `prepare()` 套到該 controller 建立的每一個 service——清單、單筆、更新、刪除、複製、匯出、拖曳上下架、排序、匯入定位,也包含它被當成[暫存子項目](#暫存子項目)時,以及共用端點 `manipulation-log/query`、`schedule/toggle`(經由 `scopedQuery()`)。範圍外的資料一律 404 `data-not-found`;新增不受影響。`UserController` 用它限制帳號階層。
+
+**自己建 service 時用 `service()`**:`$controller->service(ListService::class, $mount, $params)` 會經過該 controller 的 `prepare()`(含 `visibility()`),再依需要改掛載前綴與路由參數;直接 `new ListService(...)` 不會套用任何範圍。`service()` 不呼叫 `onXxx()`;`onXxx()` 是 protected,只有在 `CrudController` 的子類別裡(例如暫存子項目對子 controller 做的那樣)才能接上 `$child->onList(...)` 之類。
+
+**`visibility()` 不能讀路由參數**:共用端點只帶 `prefix` 與 `id`,沒有路由參數。依路由參數的過濾(例如只看某個上層底下的資料)照舊寫在 `onXxx()` 的 `scope()`,但那些過濾共用端點看不到。
+
+遞迴模型(上層關聯指向自己,例如 `Menu`)另有一條固定規則,不必自己寫:`$standalone = true` 的 controller 只看根節點,其餘只看子節點。
+
 #### 寫入路徑與 guard
 
-每條寫入路徑各自由一個 `onXxx()` 建立 service,**guard 不會跨路徑沿用**——只掛在 `onUpdate()` 的規則,匯入、複製、拖曳上下架、排序都擋不住:
+每條寫入路徑各自由一個 `onXxx()` 建立 service,**guard 不會跨路徑沿用**——只掛在 `onUpdate()` 的規則,匯入、複製、拖曳上下架、排序都擋不住。新增、修改、匯入共用的規則掛在 **`writing()`**:預設的 `onInsert()`、`onUpdate()`、`onImport()` 都會呼叫它,所以掛在這裡的 guard 三條路徑(含暫存子項目的存檔)都會跑;只屬於某一條路徑的規則才掛在對應的 `onXxx()`。
+
+```php
+protected function writing(InsertService|UpdateService|ImportService $service): InsertService|UpdateService|ImportService {
+    return parent::writing($service)->guard($this->inspect(...));
+}
+```
 
 | 寫入路徑 | 掛 guard 的地方 | 沿用其他路徑的 guard |
 |---|---|---|
-| `insert` | `onInsert()` | —— |
-| `{id}/update` | `onUpdate()` | —— |
-| 暫存子項目的存檔 | 子 controller 的 `onInsert()` / `onUpdate()` | 會(見[暫存子項目](#暫存子項目)) |
-| `import` | `onImport()` | 不會 |
-| `{id}/copy` | `onCopy()`(子列也會跑同一組 guard) | 不會 |
+| `insert` | `writing()`、`onInsert()` | —— |
+| `{id}/update` | `writing()`、`onUpdate()` | —— |
+| 暫存子項目的存檔 | 子 controller 的 `writing()`、`onInsert()` / `onUpdate()` | 會(見[暫存子項目](#暫存子項目)) |
+| `import` | `writing()`、`onImport()` | 只沿用 `writing()` |
+| `{id}/copy` | `onCopy()`(子列也會跑同一組 guard) | **不會,`writing()` 也不跑**:複製會清掉欄位(例如日期),而且 guard 會套到級聯的子列,沿用新增的 guard 會誤擋 |
 | `arrange/save` | `onArrange()` | 不會 |
 | `sort/save` | `onSort()` | 不會 |
 | `delete` | `onDelete()` | —— |
-| `admin/schedule/toggle` | **沒有掛點**,完全不經過 controller | —— |
+| `admin/schedule/toggle` | **沒有掛點**,不跑任何 guard;只經過 controller 的[資料可見範圍](#資料可見範圍) | —— |
+
+覆寫 `onInsert()` / `onUpdate()` / `onImport()` 時要呼叫 `parent::`,否則 `writing()` 不會被呼叫。`writing()` 的 guard 擋下資料要用 `invalid()`(`validation-failed`):匯入把這類錯誤記成該列失敗、其他列照常驗證;用 `error()` 丟出其他錯誤碼會讓整批匯入直接中止。
 
 **跨路徑都要成立的規則(例如「沒有出發日不可上架」)放在 model 事件**(`saving` / `updating` 等),那是唯一連 `schedule/toggle` 都擋得住的地方;只跟某個畫面有關的規則才掛在對應的 `onXxx()`。
 
@@ -971,7 +989,7 @@ app(MailService::class)->cancel($id);
 
 ### 後台查詢、重發與取消
 
-`mail-log` / `sms-log` / `push-log` / `telegram-log` 四個 Admin controller 都繼承同一個抽象基底 `MessageLogController`,唯讀:只有列表(`{prefix}`)、查看單筆(`{prefix}/{id}`)、`{prefix}/{id}/resend`、`{prefix}/{id}/cancel` 四個動作有登記選單節點、對授權使用者開放,其餘 CRUD 動作(見上方[端點](#端點)表的附註)一律 403。`resend`/`cancel` 內部就是呼叫對應 `MessageService` 的同名方法,回傳 `{"id": ...}`(`resend` 是新那筆的 id)。查看單筆時 model 宣告的每個欄位都是唯讀(`MessageLogController` 建構時把它們全放進 `$readonly`,回應的 `writable` 一律 `false`),郵件內容以 `editor` 呈現,簡訊、推播與 Telegram 內容以 `textarea` 呈現。四個 controller 本身沒有額外邏輯,只設定各自的 `$model`、`$service`、`$lists`。
+`mail-log` / `sms-log` / `push-log` / `telegram-log` 四個 Admin controller 都繼承同一個抽象基底 `MessageLogController`,唯讀:只有列表(`{prefix}`)、查看單筆(`{prefix}/{id}`)、`{prefix}/{id}/resend`、`{prefix}/{id}/cancel` 四個動作有登記選單節點、對授權使用者開放,其餘 CRUD 動作(見上方[端點](#端點)表的附註)一律 403。`resend`/`cancel` 內部就是呼叫對應 `MessageService` 的同名方法,回傳 `{"id": ...}`(`resend` 是新那筆的 id)。後台的 `resend` 對仍在排程中(`Scheduled`)的紀錄回 `message-still-scheduled`,與列表不顯示重發按鈕的條件一致;直接呼叫 `MessageService::resend()` 不受此限制。查看單筆時 model 宣告的每個欄位都是唯讀(`MessageLogController` 建構時把它們全放進 `$readonly`,回應的 `writable` 一律 `false`),郵件內容以 `editor` 呈現,簡訊、推播與 Telegram 內容以 `textarea` 呈現。四個 controller 本身沒有額外邏輯,只設定各自的 `$model`、`$service`、`$lists`。
 
 ### Push 訂閱(Member)
 
@@ -1466,6 +1484,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `menu-locked` | 此選單項目由系統管理，不可刪除或修改 |
 | `message-provider-has-no-driver` | 訊息供應商未設定傳送器 |
 | `message-refused-by-provider` | 訊息被供應商拒絕 |
+| `message-still-scheduled` | 訊息仍在排程中，不能重新發送 |
 | `message-template-not-found` | 查無訊息樣板 |
 | `mfa-already-enabled` | 雙因子驗證已經啟用 |
 | `name-already-exists` | 這個名稱在此位置已經存在 |
@@ -1848,8 +1867,8 @@ parameters:
 | **偏好資料(`*/preference/save`)沒有大小上限**:沒宣告的鍵照原樣存進 `base_preference.data`,不限鍵名與長度;`merge` 可以分多次請求累積,`post_max_size` 只擋單次請求。user、member、vendor 登入就能寫自己的那一筆 | 受影響的是那個身分自己(CRUD 每頁都讀整份偏好)與資料庫空間。要限制就 `$app->bind(PreferenceService::class, 子類別)`,覆寫 `save()` 先檢查合併後的大小再呼叫 `parent::save()` |
 | **圖片／檔案欄位(`DriveImage` / `DriveFile`)裡沒帶 `id` 的項目,後端原樣存入,不驗證** | 帶 `id` 的項目(剛從雲端硬碟選的)會查節點、檢查雲端硬碟權限、由後端產生 `path` 等資訊;沒帶 `id` 的是既有的值或 `admin/file/upload` 直接上傳的結果,`path`、`name`、`mime_type` 等照前端送來的存。有寫入權限的人因此能寫進不存在的 `path`(前台破圖)或偽造顯示用的資訊,但拿不到原本看不到的檔案——`api/files/{path}` 只服務公開檔與已被引用過的雲端硬碟檔 |
 | **`drive/*` 沒有選單節點,只掛 `user-api`**(比照 `admin/auth/passwd`、`admin/file/*`)——任何登入的後台 User 都能呼叫,不需要選單授權 | 節點層級的 owner/群組存取完全交給 `DrivePermissionService` 這一層把關,不是靠選單權限 |
-| **`manipulation-log/query`、`schedule/toggle` 同樣沒有專屬選單節點、只掛 `user-api`**,但跟上面兩列不同——這兩支端點呼叫時會依請求帶的 `prefix` 找出目標資料實際所屬的既有選單節點,動態呼叫 `AdminPermission::permits()` 檢查 `query`/`update` 權限,行為上等同「借用」該資料原本的選單授權,不是完全不設防 | `prefix` 必須是某個已掛載 `ActionRoutes::mount()` 的 CRUD 資源的路由前綴(如 `group`);對應不到就回 `unsupported-model`,對應得到但沒權限一律 403。`manipulation-log/query` 另外會呼叫該資源 controller 的 `historyVisible(int $id)`,回 `false` 就回 404 `data-not-found`:預設一律 `true`,`UserController` 依帳號階層判斷(Admin 查不到 Root、Regular 只查得到 Regular)。判斷只拿得到 id(硬刪除的資料也要查得到歷史),所以 controller 有資料範圍限制時要自己覆寫;稽核紀錄是依**資料表**存的,多個 model 共用同一張表時,也要在這裡排除不屬於自己的 id |
-| **`manipulation-log/query` 的回應帶一份 `options`**(欄位名 → 選項清單,與 CRUD `columns[].options` 同構),而且**含已被軟刪除的關聯**,那些選項的 `deleted` 是 `true` | 歷史紀錄裡存的是 id,要翻得出名字就不能像表單那樣把軟刪除的關聯濾掉。CRUD 自己的 `new` / `{id}` / 清單 / 匯出維持原樣(只給沒刪除的),不受影響 |
+| **`manipulation-log/query`、`schedule/toggle` 同樣沒有專屬選單節點、只掛 `user-api`**,但跟上面兩列不同——這兩支端點呼叫時會依請求帶的 `prefix` 找出目標資料實際所屬的既有選單節點,動態呼叫 `AdminPermission::permits()` 檢查 `query`/`update` 權限,行為上等同「借用」該資料原本的選單授權,不是完全不設防 | `prefix` 必須是某個已掛載 `ActionRoutes::mount()` 的 CRUD 資源的路由前綴(如 `group`);對應不到就回 `unsupported-model`,對應得到但沒權限一律 403。`manipulation-log/query` 與 `schedule/toggle` 找資料時都經過該資源 controller 的 `scopedQuery()`(含 `visibility()` 與遞迴模型的根／子規則,見[資料可見範圍](#資料可見範圍)),範圍外回 404 `data-not-found`,所以 `schedule/toggle` 改不到看不到的帳號,也分辨不出帳號存不存在。`manipulation-log/query` 查**已硬刪除**的資料時查不到列,改問 controller 的 `historyVisible(int $id)`:預設一律 `true`,`UserController` 依帳號階層判斷(Admin 查不到 Root、Regular 只查得到 Regular);判斷只拿得到 id,所以 `visibility()` 有範圍限制時也要一併覆寫它;稽核紀錄是依**資料表**存的,多個 model 共用同一張表時,也要在這裡排除不屬於自己的 id |
+| **`manipulation-log/query` 的回應帶一份 `options`**(欄位名 → 選項清單,與 CRUD `columns[].options` 同構),而且**含已被軟刪除的關聯**,那些選項的 `deleted` 是 `true`;**只含這一頁紀錄的 `before` / `after` 實際出現的欄位與值**(樹狀選項保留通往該值的上層節點),本頁沒出現值的欄位不會出現在 `options` 裡 | 歷史紀錄裡存的是 id,要翻得出名字就不能像表單那樣把軟刪除的關聯濾掉。只回本頁用得到的值,是為了不讓回應隨關聯表大小線性成長。CRUD 自己的 `new` / `{id}` / 清單 / 匯出維持原樣(只給沒刪除的),不受影響 |
 | **`drive/{id}/delete` 只軟刪除目標本身,不遞迴子項目**;但被刪節點底下**沒被動到**的子孫會變成整體不可操作——`DrivePermissionService::allowed()` 往上爬錨點時遇到已軟刪除的祖先就直接判定沒有權限,**`User::ROOT` 也不例外** | 這是刻意的設計:不用遞迴刪除/還原,單純靠「祖先鏈斷在已軟刪除的節點」讓整個子樹自然變成不可操作;`restore()` 也只還原目標本身,把祖先救回來,子孫的可操作性就自動恢復。**但「看不看得到」是另一回事**——`drive/trashed` 跟 `drive/{id}/path` 用的是 `visible()`,爬的時候會穿過軟刪除的祖先繼續找,所以子孫依然會出現在垃圾桶列表、路徑依然查得到,只是在祖先還原之前 `restore()` 會報 `permission-denied` |
 | **欄位 DSL 是開發者輸入**,識別字會被插值進 SQL | 絕對不要把使用者輸入拼進 `$lists` / `$updates` |
 | **權限白名單只覆蓋 CRUD 的寫入路徑**。`replicate()`、`setRawAttributes()`、query builder 的 `update()` 都繞得過去 | 白名單防的是請求輸入,不是程式碼 |
@@ -1893,7 +1912,7 @@ php artisan matrix:clear-resource-cache
 | **清單的 `size` 沒有上限,`page` 或 `size` 給 0 以下就一次回整張表（套完篩選後）** | 有該資源 `query` 權限的人本來就翻得到全部資料,所以不是越權,而是一次載入整張表的記憶體與時間成本。大表要擋就靠權限控管或反向代理的逾時;前端的頁數選項只有 10 / 20 / 50 / 100 |
 | **縮圖在第一次請求時同步產生**(`api/files/{path}?size=…` 匿名可打、`admin/drive/{id}/download?size=…`) | 每個檔案、每個 `matrix.thumbnail-sizes` 尺寸只產生一次,之後直接回已存在的縮圖,所以匿名者能觸發的解碼次數上限是「圖檔數 × 尺寸數」。但那一次要在請求裡用 GD 解碼原圖:原圖越大越慢、越吃記憶體(`file.max-size` 出貨不限,超大圖可能讓那個請求記憶體不足而 500),同一張圖同時被第一次請求時也會各解一次。大圖多的站台請限制 `file.max-size`(只管 `admin/file/upload`;雲端硬碟上傳不受它限制,要擋就在 `DriveService::upload()` 前自己檢查),或在上傳後自己預先打一次各尺寸 |
 | **匯入整批在一個請求、一個交易內處理** | 沒有筆數上限,實際上限由 `post_max_size` 與請求逾時決定 |
-| **`_id` 欄位的下拉選項成本與被參照資料表的列數成正比**:欄位名稱以 `_id` 結尾、model 上又有同名關聯時,沒給其他選項來源就自動掛 `RelationOptions`,清單、編輯頁、新增頁的回應都把整張被參照的表(連同它的父層)讀進來 | 被參照的表上千列時,那份選項就是整個回應的主要體積。避開的方法:外鍵設 `Presentation::Hidden`(清單與表單都不顯示,不讀選項;但同時明寫 `op` 讓它可篩選時仍會讀);或在欄位／Definition 明寫 `options`;清單要顯示名稱就改用關聯欄位(`member_name=member.name`),不要把外鍵本身列進清單。上架篩選只在被參照的 model 同時有 enable／disable 時才套用,沒有的話停用的資料也會出現在選項裡 |
+| **`_id` 欄位的下拉選項成本與被參照資料表的列數成正比**:欄位名稱以 `_id` 結尾、model 上又有同名關聯時,沒給其他選項來源就自動掛 `RelationOptions`,清單、編輯頁、新增頁的回應都把整張被參照的表(連同它的父層)讀進來 | 被參照的表上千列時,那份選項就是整個回應的主要體積。避開的方法:外鍵設 `Presentation::Hidden`(清單與表單都不顯示,不讀選項;但同時明寫 `op` 讓它可篩選時仍會讀);或在欄位／Definition 明寫 `options`;清單要顯示名稱就改用關聯欄位(`member_name=member.name`),不要把外鍵本身列進清單。上架篩選只在被參照的 model 同時有 enable／disable 時才套用,沒有的話停用的資料也會出現在選項裡。自訂的 `OptionProvider` 在 `$trashed = true` 時(匯出、異動紀錄會這樣呼叫,要翻得出已刪除資料的名稱)也要維持原本的範圍,不要因為放寬已刪除的條件就順手拿掉範圍條件,否則會讀進整張表 |
 | **`$sortable` 只該開在資料量有上限的資源上** | 拖曳排序會把整組載進來跑重排演算法 |
 | **排序與拖曳上下架(`sort/save`、`arrange/save`)讀取整組時不上鎖** | 兩人同時對同一組存檔,結果可能是兩次排序的混合(只改到其中一方的列留著那一方的值,ranking 可能重複),偶爾互相等待而死結、其中一方回 500。資料不會遺失,重新排一次即可 |
 | 重排用最長遞增子序列找錨點,tie-break 是次佳選擇 | 最壞情況會把「只改一列」變成「整組重編」 |
@@ -1932,7 +1951,7 @@ php artisan matrix:clear-resource-cache
 | **篩選值的格式與型別都會驗證** | op 要的是單一值卻送陣列(`eq` / `contains` / `between` 的 from、to 等)、`in` / `notIn` 的清單裡有陣列,一律回 500 `invalid-filter-value`。值也要對得上欄位型別:`integer` 要整數或純數字字串而且在 bigint 範圍內(比較時一律以 `?::bigint` 綁定,所以超過 int4 的值只會比不到,不會溢位;`-0` 不收)、`float` 要 numeric 而且是有限值(綁定時轉成 float,下溢的值當 0)、`boolean` 要 `true`/`false`/`0`/`1`、`date` 要完全符合 `matrix.date-format`、`datetime` 要完全符合 `matrix.datetime-format` 而且解析出的年份 ≥ 1(不論格式把年份放在哪裡)（兩者不互通,也不收 `now`、`tomorrow`、`+1 day` 這類 PostgreSQL 或 PHP 認得的相對值,以及 `2026-02-31` 這種會被 PHP 悄悄進位的日期）,不符同樣回 500。**這一道是必要的**——不擋的話那個值會原樣進 SQL,PostgreSQL 丟 `22P02`,而 action 跑在交易裡,整個交易會進 aborted 狀態(`25P02`),該請求之後每一個查詢都失敗,真正的原因還被蓋掉。型別依的是欄位**宣告**的型別(DSL 標註 → 聚合函式 → `#[Declared]` 的 definition → model cast),都沒有就當 `text` 不檢查。欄位或 op 不被允許則靜默忽略,`in` 清單裡的 null 不擋（合法 SQL,永不匹配） |
 | **巢狀資源(非 standalone)的每個 CRUD 動作都會驗證路由上的父層鏈** | 所有查詢(清單、`get`、`update`、`delete` 含多筆 id、`copy`、排序、拖曳式上下架(`arrange`、`arrange/save`)、匯出)都加上直接父層的外鍵條件,不屬於該父層的 id 回 404 `data-not-found`(多筆刪除只要有一筆不屬於就整批拒絕)。另外在第一次取用父層外鍵時(`CrudService::owner()`),沿 `Subject::parent()` 往上逐層驗證:父層要能經由它自己的 model 查到(套用其 global scope 與軟刪除),且它的外鍵要等於路由上更上一層的參數,否則同樣回 404——所以父層不存在、被軟刪除、被 global scope 排除(例如共用表依類別分的 model),或祖父層參數對不上時,清單、新增頁、新增、匯入也一律 404。路由沒帶的上層參數不驗證;自我參照的樹(`menu/{parent_id}/children`)只驗證直接父層存在。standalone 模式不套用任何父層條件。`admin/schedule/toggle`(單筆立即切換上下架)不走巢狀路由,只依 prefix 權限與 model 本身的 global scope 取資料:不加父層條件,也不經過 controller 的 `scope()` 與 guard——用 controller scope 限制資料列可見範圍的資源,這支端點擋不住,要擋就放在 model 的 global scope 或事件 |
 | **巢狀資源的 update 預設一律以路由上的父層覆寫外鍵**,表單送來的父層外鍵不生效 | 要讓編輯頁能把資料搬到別的父層,在 controller 設 `protected bool $movable = true;`(對應 `UpdateService::movable()`),並把外鍵列進 `$updates` 讓表單有這個欄位。開了之後被搬的那一筆仍必須屬於路由上的父層,別的父層底下的資料照樣 404;目標父層必須經由它自己的 model 查得到(存在、沒被軟刪除、沒被 global scope 排除),否則回欄位錯誤 `invalid-parent`;送 `null` 想把資料移出所有父層也一樣回 `invalid-parent`;自我參照的樹(`menu/{parent_id}/children`)不能把節點搬到它自己或它的子孫底下,同樣回 `invalid-parent`,但不限制它的上層——可以搬到另一個祖父層底下;只列外鍵、沒開 `$movable` 的話表單看得到欄位,但存檔會被改回路由的父層 |
-| **子清單的條件不是父層外鍵時,用 `$mount` 指定動作前綴** | model 的 metadata 沒有父層(或父層不是路由上那一層),例如依行程所屬的群組列出資料,只能用 standalone 並在 `onList()` 等處自己加 `scope()`;這時動作 url 與權限節點仍依 metadata 推導(`{alias}/{id}`),會連到另一個資源。在 controller 設 `protected ?string $mount = 'tour/{tour_id}/reviews';`(對應 `CrudService::mount()`)後,所有動作 url 與權限檢查改用這個前綴,欄位偏好的 key 也跟著它。前綴裡的 `{tour_id}` 照常由前端用該列(列動作)或信封的 `context`(頁動作)展開,所以列資料與 `context` 要自己帶上這個值。`admin/schedule/toggle` 的權限仍看 model metadata 推導的前綴。框架不知道前綴裡的參數(`{tour_id}`)對應哪個 model,所以除了 `scope()`,**參數的存在檢查**(填不存在的 id 照樣讀得到資料)與**麵包屑那一格的名稱**(`label` 是 `null`)也要自己補:在 scope 裡依參數查父資料,覆寫 `list()` / `get()` 把名稱填進回應的 `breadcrumbs` |
+| **子清單的條件不是父層外鍵時,動作前綴以路由掛載的前綴為準** | model 的 metadata 沒有父層(或父層不是路由上那一層),例如依行程所屬的群組列出資料,只能用 standalone 並在 `onList()` 等處自己加 `scope()`。用 `ActionRoutes::mount('tour/{tour_id}/reviews', ...)` 掛上時,所有動作 url 與權限檢查自動改用掛載的前綴(取自路由),欄位偏好的 key 也跟著它,不必另外設定;只有自己用 `Route::prefix()` + `ActionRoutes::scan()` 掛路由時,路由上沒有這個資訊,才要在 controller 設 `protected ?string $mount = 'tour/{tour_id}/reviews';`(對應 `CrudService::mount()`),否則動作 url 與權限節點會依 metadata 推導(`{alias}/{id}`),連到另一個資源。前綴裡的 `{tour_id}` 照常由前端用該列(列動作)或信封的 `context`(頁動作)展開,所以列資料與 `context` 要自己帶上這個值。`admin/schedule/toggle` 的權限仍看 model metadata 推導的前綴。框架不知道前綴裡的參數(`{tour_id}`)對應哪個 model,所以除了 `scope()`,**參數的存在檢查**(填不存在的 id 照樣讀得到資料)與**麵包屑那一格的名稱**(`label` 是 `null`)也要自己補:在 scope 裡依參數查父資料,覆寫 `list()` / `get()` 把名稱填進回應的 `breadcrumbs` |
 | **樂觀鎖要自己呼叫** | `BaseModel::lock()` 會重讀該列並逐欄比對,值被別人改過就回 `data-conflicted`。CRUD 引擎不會自動幫你呼叫 |
 | **`AdminPermission` 在信封範圍外解析會靜默失敗** | 在 web 路由、console、queue job 裡解析它,`ServiceException` 不會被回報 |
 
@@ -1942,7 +1961,7 @@ php artisan matrix:clear-resource-cache
 |---|---|
 | **權限樹只認四個動作** | `query` / `insert` / `update` / `delete`。選單節點上寫別的 `tag`（例如 `system`）不會變成可勾選的權限項目 |
 | **手寫進資料庫的權限,形狀錯了會被靜默丟掉** | 存進去的形狀必須是 `{"路徑": {"動作": true}}`。值只認 `true`、`1`、`"1"`(寫入時一律存成 `true`),其他值(包括 `"true"`、`"false"` 這類字串)的項目在下一次寫入時就消失,而且不會有任何錯誤 |
-| **帳號的群組存在 `base_user.group_ids`** | jsonb 陣列,表單上是多選欄位;欄位可為 null(比照 `permissions`,預設值 `[]` 寫在 model 的 `$attributes`,資料庫沒有預設值),讀取時 null 視同沒有群組。存檔時由 `UserController` 的 guard 檢查,再交給 `User::assignGroups()` 整理:每個 id 都必須是合法的鍵值(非負整數,不超過 `BaseBuilder::MAX_KEY`,檢查由 `BaseBuilder::keys()` 負責),新加入的 id 也必須是存在的群組,否則回 422 `validation-failed`(`group_ids: in`),整筆不寫入;帳號原本就有、但群組已不存在的 id 會被默默移除,避免帳號因為殘留的 id 永遠存不了檔;通過後去重、依 id 排序再寫入。群組變動跟其他欄位一樣記在帳號自己的異動紀錄裡。清單的群組篩選是「屬於任一選定群組」(`UserController::filters()`,以 jsonb 包含查詢),篩選值同樣用 `BaseBuilder::keys()` 檢查,不合法回 `invalid-filter-value`。**資料庫沒有外鍵保護這個欄位**:直接寫 SQL 或繞過 `UserController` 寫入時,要自己確保群組存在,而且 id 要存成數字(存成字串時,刪除群組前的檢查與檔案庫權限都比對不到)。刪除群組時,`GroupController` 以 `group_ids` 包含該 id 的帳號數擋下(`data-in-use`)。匯入不支援多選欄位,所以匯入的帳號沒有群組 |
+| **帳號的群組存在 `base_user.group_ids`,資料庫沒有外鍵保護** | 群組 id 的 jsonb 陣列,`null` 視同沒有群組。只有經後台存檔時才會檢查與整理:新加入的 id 必須是存在的群組,否則回 422(`group_ids: in`),整筆不寫入;帳號原本就有、但群組已刪除的 id 會被默默移除(否則那個帳號永遠存不了檔);寫入時去重並依 id 排序。**直接寫 SQL 或繞過後台寫入時,要自己確保群組存在,而且 id 要存成數字**——存成字串的話,刪除群組前的使用中檢查(`data-in-use`)與雲端硬碟的群組權限都比對不到。匯入不支援多選欄位,匯入的帳號一律沒有群組 |
 | **能編輯帳號或群組的人,可以授出任何權限** | 寫入不看編輯者自己有哪些權限,權限樹上的動作都能授出或拿掉(含編輯自己的帳號、指派任何群組);白名單以外的權限（例如維運用 SQL 寫的）會被保留。`user` / `group` 的 `update` / `insert` 權限等同最高權限,只給信任的人 |
 | **`guard` 是疊加的,套件先、宿主後** | 宿主看到的是已經過濾的值,而且無法覆蓋套件自己的 guard（例如「不能刪自己」） |
 | **`user` 的 `copy` 與 `export` 同受等級範圍約束** | 與 `get` / `update` / `delete` 一樣,管不到的帳號一律 `data-not-found`、匯不出來。`export` 是宿主加選單節點就開啟;`copy` 加了節點也會撞唯一欄位(`user` 的 `username`、`group` 的 `title`)而回 500,要開就得覆寫 `onCopy()` 改掉唯一欄位——`user` 另外要把 `password`、`secret`、`confirmed_time` 清掉,否則複本沿用原帳號的密碼與 MFA,`permissions`、`group_ids` 也照抄;`sort` 對 `user` 不可用（`base_user` 沒有 `ranking` 欄位）。`group` 不受等級範圍約束 |
@@ -1974,6 +1993,7 @@ php artisan matrix:clear-resource-cache
 | **巢狀資源的父層鏈驗證用的是父層 model 的預設查詢** | 每個請求對路由上的每一層父層各多一次查詢(`admin/page/{page_id}/block/{block_id}/item` 多兩次)。父層被軟刪除或被自己的 global scope 排除時,底下的子資料在後台整組變成 404;要讓後台操作這種父層底下的資料,得在父層 model 調整 scope,或改用 standalone 並自己加條件。`admin/page/999/block/31/item` 這種祖父層對不上的網址也回 404,不會再顯示網址與麵包屑不符的資料 |
 | **`count()` 的鑽取路徑只把最後一個佔位符換成 `{id}`** | `ColumnResolver::path()` 推導出前綴後會經過 `Subject::generic()`,它只替換**最後一個**佔位符:一層巢狀是 `city/{id}/area`,兩層是 `page/{page_id}/block/{id}/item`。前端是拿**那一列**去填佔位符的,而列本身帶著自己的外鍵(`page_id`)與 `id`,所以具名佔位符填得滿,兩層以上也不必自己寫。推導不出來時(選單沒有對應節點)`path` 是 `null`;不要連結就寫 `'path' => false`(送出空字串,前端不畫連結;直接寫 `''` 也可以);要指定別的路徑,在 `$lists` 用陣列語法明寫 `path`,明寫的值直接送出,不經過 `generic()` 也不查 `Menus::has()`,代價是這個字串與路由、選單三處必須人工保持一致,寫錯的症狀是點數字連到 404。帳號沒有 `path` 所指 group 節點的權限時(忽略 query string 與佔位符名稱比對),送出的 `path` 也是 `null`,前端就只顯示純數字 |
 | **自我參照的樹,巢狀資源必須掛在與關聯名同名的路由段下** | `count(children)` 的鑽取路徑是這樣推出來的:`Subject::path()` 遇到自我參照會停在 alias(`menu`),引擎改用關聯名 `children` 去選單裡找 `menu/{任意參數}/children`,找到才有 `path`。掛成別的名字(例如 `menu/{parent_id}/sub`)不會壞,但 `path` 會是 `null`,前端的數字就點不進去。`admin/menu` 只列頂層,子層一律走 `admin/menu/{parent_id}/children`,每一層都回到同一個 pattern,深度不限 |
+| **分頁清單的統計欄位在取得當頁後才補算** | 清單有分頁時,沒被排序或篩選用到的統計欄位(`count(trinkets)`、`sum(trinkets.amount)` 等)不在主查詢 join;取得當頁資料後,依當頁的主鍵(`whereIn`)每個關聯另跑一句分組查詢補上,值與 join 時相同(沒有條件的 `count` 補 0,其餘補 `null`)。成本因此只跟當頁筆數有關,不再隨子表總列數成長。只限第一層就是 `hasOne` / `hasMany` 的路徑;先走 `belongsTo` 的路徑(例如 `count(session.orders)`)、依統計欄位排序或篩選、不分頁的清單與匯出,照舊在主查詢 join 整張子表的分組結果。清單的查詢數因此多出「延後的關聯數」句;統計值與主查詢是兩句讀取,並行寫入時可能差一筆 |
 
 #### 資料寫入與稽核
 

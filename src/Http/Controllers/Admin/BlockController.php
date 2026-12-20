@@ -9,6 +9,7 @@ use MatrixPlatform\Columns\Options\StaticOptions;
 use MatrixPlatform\Models\Block;
 use MatrixPlatform\Services\Admin\Crud\CopyService;
 use MatrixPlatform\Services\Admin\Crud\DeleteService;
+use MatrixPlatform\Services\Admin\Crud\ImportService;
 use MatrixPlatform\Services\Admin\Crud\InsertService;
 use MatrixPlatform\Services\Admin\Crud\ListService;
 use MatrixPlatform\Services\Admin\Crud\Operation;
@@ -47,8 +48,7 @@ class BlockController extends CrudController {
         $types = array_map(fn (Option $option): string => strval($option->id), (new BundleOptions('block-module'))->options());
         $types = array_diff($types, [Block::PAGE_CONTENT]);
 
-        return parent::onInsert($service->columns([['name' => '=type:text:block-module', 'rule' => ['string', 'in:' . implode(',', $types)]]]))
-            ->guard($this->inspect(...));
+        return parent::onInsert($service->columns([['name' => '=type:text:block-module', 'rule' => ['string', 'in:' . implode(',', $types)]]]));
     }
 
     protected function onList(ListService $service): ListService {
@@ -60,8 +60,8 @@ class BlockController extends CrudController {
             ->rowActions(['edit', new Operation('copy', $unlocked), new Operation('delete', $unlocked)]);
     }
 
-    protected function onUpdate(UpdateService $service): UpdateService {
-        return parent::onUpdate($service)->guard($this->inspect(...));
+    protected function writing(InsertService|UpdateService|ImportService $service): InsertService|UpdateService|ImportService {
+        return parent::writing($service)->guard($this->inspect(...));
     }
 
     private function inspect(Block $block): void {

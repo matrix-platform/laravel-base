@@ -9,6 +9,7 @@ use Illuminate\Support\Arr;
 use MatrixPlatform\Columns\Column;
 use MatrixPlatform\Columns\ColumnResolver;
 use MatrixPlatform\Columns\Options\BundleOptions;
+use MatrixPlatform\Columns\Query\QueryPlan;
 use MatrixPlatform\Columns\Query\Sort;
 use MatrixPlatform\Columns\Query\Sorting;
 use MatrixPlatform\Columns\Syntax\ColumnParser;
@@ -81,14 +82,13 @@ class ListService extends CrudService {
         $preference = $this->preference();
         $parents = $this->subject->parents($context, $this->params);
         $prefix = $this->prefix();
-        $metadata = app(MetadataRegistry::class)->of($context::class);
-        $enable = $metadata?->enable;
-        $disable = $metadata?->disable;
-        $arrangeable = $enable !== null && $disable !== null;
-        $plan = $this->plan($pool->columns);
+        $schedule = app(MetadataRegistry::class)->of($context::class)?->schedule();
+        $arrangeable = $schedule !== null;
+        [$page, $size] = $this->page($values, $preference);
+        $plan = $this->plan($pool->columns, $page > 0 && $size > 0 ? $this->deferrable($pool->columns, $values) : []);
         $query = $this->projection($plan);
 
-        $this->select($query, $plan, $arrangeable ? [...$this->selects, $enable, $disable] : $this->selects);
+        $this->select($query, $plan, $schedule === null ? $this->selects : [...$this->selects, ...$schedule]);
 
         $this->filter($query, $plan, array_get_value($values, 'filters'));
 
@@ -97,10 +97,10 @@ class ListService extends CrudService {
 
         $query->orderBy($this->model->getQualifiedKeyName());
 
-        $pagination = $this->paginate($query, $values, $total, $preference);
+        $pagination = $this->paginate($query, $page, $size, $total);
         $rowActions = $this->permitted($this->traceable($this->rowActions), $prefix);
-        $rows = $this->rows($query, $pool->columns, $rowActions, $enable, $disable);
-        $columns = $arrangeable ? array_values(array_filter($pool->columns, fn (Column $column): bool => $column->name !== $enable && $column->name !== $disable)) : $pool->columns;
+        $rows = $this->rows($query, $plan, $pool->columns, $rowActions, $schedule);
+        $columns = $schedule === null ? $pool->columns : array_values(array_filter($pool->columns, fn (Column $column): bool => !in_array($column->name, $schedule, true)));
         $data = [...$this->params, ...$context->toArray()];
 
         return [
@@ -172,6 +172,24 @@ class ListService extends CrudService {
     }
 
     /**
+     * @param list<Column> $columns
+     * @param array<string, mixed> $values
+     * @return list<string>
+     */
+    private function deferrable(array $columns, array $values): array {
+        $filters = array_get_value($values, 'filters');
+        $sorts = array_get_value($values, 'sort');
+        $used = [
+            ...(is_array($filters) ? array_keys($filters) : []),
+            ...array_map(fn (mixed $sort): mixed => is_array($sort) ? array_get_value($sort, 'name') : null, is_array($sorts) ? $sorts : []),
+            ...array_map(fn (string $sort): string => ltrim($sort, '-'), $this->sorting)
+        ];
+        $aggregated = array_filter($columns, fn (Column $column): bool => $column->expression->aggregate !== null && !in_array($column->name, $used, true));
+
+        return array_column($aggregated, 'name');
+    }
+
+    /**
      * @return list<Operation>
      */
     private function offered(Model $context): array {
@@ -181,15 +199,22 @@ class ListService extends CrudService {
     }
 
     /**
-     * @param Builder<Model> $query
      * @param array<string, mixed> $values
      * @param array<string, mixed> $preference
+     * @return array{int, int}
+     */
+    private function page(array $values, array $preference): array {
+        return [
+            intval(array_get_value($values, 'page', 1)),
+            intval(array_get_value($values, 'size', array_get_value($preference, 'listSize', 10)))
+        ];
+    }
+
+    /**
+     * @param Builder<Model> $query
      * @return array{page: int, size: int, total: int}
      */
-    private function paginate(Builder $query, array $values, int $total, array $preference): array {
-        $page = intval(array_get_value($values, 'page', 1));
-        $size = intval(array_get_value($values, 'size', array_get_value($preference, 'listSize', 10)));
-
+    private function paginate(Builder $query, int $page, int $size, int $total): array {
         if ($page > 0 && $size > 0) {
             $query->forPage($page, $size);
 
@@ -203,18 +228,23 @@ class ListService extends CrudService {
      * @param Builder<Model> $query
      * @param list<Column> $columns
      * @param list<Operation> $rowActions
+     * @param array{string, string}|null $schedule
      * @return list<array<string, mixed>>
      */
-    private function rows(Builder $query, array $columns, array $rowActions, ?string $enable, ?string $disable): array {
+    private function rows(Builder $query, QueryPlan $plan, array $columns, array $rowActions, ?array $schedule): array {
         $rows = [];
+        $models = $query->get();
 
-        foreach ($query->get() as $row) {
+        $plan->fill($models);
+
+        foreach ($models as $row) {
             $this->inspect($row);
 
             $data = $this->dated(array_intersect_key($row->toArray(), $row->getAttributes()), $row, $columns);
 
-            if ($enable !== null && $disable !== null) {
-                $data = Arr::except($data, [$enable, $disable]);
+            if ($schedule !== null) {
+                [$enable, $disable] = $schedule;
+                $data = Arr::except($data, $schedule);
                 $data['enabled'] = Schedule::isEnabled($row, $enable, $disable);
 
                 if ($this->fixed !== null) {

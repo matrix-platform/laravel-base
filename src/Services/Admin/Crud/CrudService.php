@@ -183,11 +183,7 @@ abstract class CrudService {
     }
 
     public function when(bool $condition, Closure $scope): static {
-        if ($condition) {
-            $this->scopes[] = $scope;
-        }
-
-        return $this;
+        return $condition ? $this->scope($scope) : $this;
     }
 
     /**
@@ -238,7 +234,7 @@ abstract class CrudService {
 
         while ($menu !== null) {
             if ($menu->tag === null) {
-                $breadcrumbs[] = ['title' => i18n($menu->token())];
+                $breadcrumbs[] = ['title' => $menu->title()];
             } else {
                 $rendered = $this->render($menu->path, $context);
                 $found = array_get_value($items, count($breadcrumbs));
@@ -247,7 +243,7 @@ abstract class CrudService {
                 $breadcrumbs[] = [
                     'label' => $context === null ? null : $this->subject->title($context),
                     'path' => $rendered,
-                    'title' => i18n($menu->token())
+                    'title' => $menu->title()
                 ];
 
                 $next = array_get_value($items, count($breadcrumbs));
@@ -342,10 +338,10 @@ abstract class CrudService {
      * @param Builder<Model> $query
      */
     protected function filter(Builder $query, QueryPlan $plan, mixed $filters): void {
-        $metadata = app(MetadataRegistry::class)->of($this->model::class);
+        $schedule = app(MetadataRegistry::class)->of($this->model::class)?->schedule();
 
-        if (is_array($filters) && $metadata?->enable !== null && $metadata->disable !== null && array_key_exists(ScheduleFilter::NAME, $filters)) {
-            $this->schedule($query, $filters[ScheduleFilter::NAME], $metadata->enable, $metadata->disable);
+        if (is_array($filters) && $schedule !== null && array_key_exists(ScheduleFilter::NAME, $filters)) {
+            $this->schedule($query, $filters[ScheduleFilter::NAME], ...$schedule);
 
             unset($filters[ScheduleFilter::NAME]);
         }
@@ -412,13 +408,7 @@ abstract class CrudService {
      * @return array<string, TModel>
      */
     protected function keyed(Collection $models): array {
-        $keyed = [];
-
-        foreach ($models as $model) {
-            $keyed[strval($model->getKey())] = $model;
-        }
-
-        return $keyed;
+        return $models->keyBy(fn (Model $model): string => strval($model->getKey()))->all();
     }
 
     /**
@@ -514,9 +504,10 @@ abstract class CrudService {
 
     /**
      * @param list<Column> $columns
+     * @param list<string> $deferrable
      */
-    protected function plan(array $columns): QueryPlan {
-        return new QueryPlan($this->model, $columns, $this->foreign());
+    protected function plan(array $columns, array $deferrable = []): QueryPlan {
+        return new QueryPlan($this->model, $columns, $this->foreign(), $deferrable);
     }
 
     /**
@@ -578,15 +569,7 @@ abstract class CrudService {
             return $this->subject->alias($this->model);
         }
 
-        $derived = $this->subject->prefix($this->model);
-
-        if (!$this->subject->recursive($this->model)) {
-            return $derived;
-        }
-
-        $mounted = $this->mounted();
-
-        return $mounted === null ? $derived : $mounted;
+        return $this->subject->prefix($this->model);
     }
 
     /**
@@ -707,9 +690,7 @@ abstract class CrudService {
     }
 
     protected function title(): ?string {
-        $menu = app(AdminPermission::class)->getCurrentMenu();
-
-        return $menu === null ? null : i18n($menu->token());
+        return app(AdminPermission::class)->getCurrentMenu()?->title();
     }
 
     /**
@@ -863,7 +844,7 @@ abstract class CrudService {
     }
 
     private function listable(ParsedColumn $parsed, Column $column): bool {
-        if (($column->virtual && $column->op === null) || ($column->section !== null && !$this->auditing($column)) || is_string($column->presentation) || in_array($column->presentation, [Presentation::Composite, Presentation::Hidden, Presentation::Password], true)) {
+        if (($column->virtual && $column->op === null) || ($column->section !== null && !$this->auditing($column)) || !Presentation::listable($column->presentation)) {
             return false;
         }
 
@@ -876,17 +857,6 @@ abstract class CrudService {
 
     private function localized(string $title, string $locale): string {
         return strtr(i18n('backend.export.locale-column'), [':title' => $title, ':locale' => i18n("backend.locale-{$locale}")]);
-    }
-
-    private function mounted(): ?string {
-        $menus = app(Menus::class);
-        $menu = app(AdminPermission::class)->getCurrentMenu();
-
-        while ($menu !== null && !$menu->group) {
-            $menu = $menus->above($menu);
-        }
-
-        return $menu?->path;
     }
 
     /**

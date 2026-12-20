@@ -5,14 +5,16 @@ namespace MatrixPlatform\Http\Controllers\Admin;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use MatrixPlatform\Attributes\Action;
+use MatrixPlatform\Http\Controllers\Admin\Concerns\ConfirmsPassword;
 use MatrixPlatform\Http\Controllers\BaseController;
 use MatrixPlatform\Models\PasskeyCredential;
 use MatrixPlatform\Services\Admin\Passkey\PasskeyService;
-use MatrixPlatform\Services\Admin\PasswordService;
 
 class PasskeyController extends BaseController {
 
-    public function __construct(private PasskeyService $service, private PasswordService $passwords) {}
+    use ConfirmsPassword;
+
+    public function __construct(private PasskeyService $service) {}
 
     #[Action('{id}/delete')]
     public function destroy(Request $request): void {
@@ -55,11 +57,7 @@ class PasskeyController extends BaseController {
      */
     #[Action('register/options')]
     public function registrationOptions(Request $request): array {
-        $request->validate(['password' => ['required']]);
-
-        $user = actor()->requireUser();
-
-        $this->passwords->confirm($user, $request->string('password')->value(), 'password');
+        $user = $this->confirmedUser($request);
 
         return $this->service->registrationOptions($user);
     }

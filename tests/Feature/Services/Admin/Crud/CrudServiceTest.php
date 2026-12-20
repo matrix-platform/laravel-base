@@ -727,6 +727,28 @@ class CrudServiceTest extends FeatureTestCase {
         $this->assertSame($queries(1), $queries(3));
     }
 
+    public function test_cascade_delete_counts_each_relation_of_the_children_once(): void {
+        $queries = function (int $total): int {
+            $widget = $this->widgets();
+
+            $this->trinkets($widget->id, array_map(fn (int $index): string => "child-{$index}", range(1, $total)));
+
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+
+            (new DeleteService(Widget::class))
+                ->standalone(true)
+                ->cascade(['trinkets', 'sole'])
+                ->delete(['id' => $widget->id]);
+
+            DB::disableQueryLog();
+
+            return count(array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains($query['query'], 'count(*)')));
+        };
+
+        $this->assertSame($queries(1), $queries(3));
+    }
+
     public function test_cascade_delete_reaches_a_morph_relation(): void {
         $widget = $this->widgets();
 

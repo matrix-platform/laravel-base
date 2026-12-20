@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use MatrixPlatform\Routing\ActionRoutes;
 use MatrixPlatform\Support\Menus;
 use MatrixPlatform\Support\PackageRegistry;
 use Tests\FeatureTestCase;
@@ -91,7 +92,7 @@ class ReadmeTest extends FeatureTestCase {
     private function endpoints(): array {
         $paths = [];
         $menus = app(Menus::class);
-        $prefix = (is_string(config('matrix.admin-api-prefix')) ? config('matrix.admin-api-prefix') : '') . '/';
+        $prefix = ActionRoutes::adminPrefix() . '/';
 
         foreach (Route::getRoutes()->getRoutes() as $route) {
             if (!$route->isFallback && !$this->unreachable($route, $menus, $prefix)) {

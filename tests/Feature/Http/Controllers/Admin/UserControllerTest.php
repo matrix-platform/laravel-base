@@ -380,8 +380,6 @@ class UserControllerTest extends FeatureTestCase {
         $id = strval($this->send($token, 'admin/user/insert', $this->form(['group_ids' => [$buyers->id, $editors->id]]))->json('data.id'));
         $expected = [$editors->id, $buyers->id];
 
-        sort($expected);
-
         $this->assertSame($expected, User::query()->findOrFail($id)->group_ids);
         $this->send($token, "admin/user/{$id}")->assertJsonPath('data.data.group_ids', $expected);
 
@@ -667,6 +665,17 @@ class UserControllerTest extends FeatureTestCase {
         $actions = array_column($rows, 'actions', 'username');
 
         $this->assertNotContains('disable-mfa', $actions['self-account']);
+    }
+
+    public function test_the_delete_row_action_never_shows_up_on_the_actors_own_row(): void {
+        $self = UserFactory::new()->createOne(['id' => self::ADMIN, 'username' => 'self-account', 'permissions' => ['user' => ['query' => true, 'delete' => true]]]);
+
+        UserFactory::new()->createOne(['id' => 1002, 'username' => 'other-account']);
+
+        $actions = array_column($this->send($self->createToken(), 'admin/user')->json('data.rows'), 'actions', 'username');
+
+        $this->assertNotContains('delete', $actions['self-account']);
+        $this->assertContains('delete', $actions['other-account']);
     }
 
     public function test_a_user_cannot_disable_mfa_on_itself(): void {

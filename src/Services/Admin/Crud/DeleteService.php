@@ -117,8 +117,11 @@ class DeleteService extends CrudService {
         foreach ($branches as $name => $chains) {
             $children = $this->branches($chains);
 
-            foreach ($this->cascading($model, $name)->get() as $child) {
-                $this->guardReferences($child, array_keys($children));
+            $rows = $this->cascading($model, $name)->get();
+            $counts = $this->referenceCounts($rows, array_keys($children));
+
+            foreach ($rows as $child) {
+                $this->guardReferences($child, array_keys($children), $counts);
 
                 $this->purge($child, $children);
 

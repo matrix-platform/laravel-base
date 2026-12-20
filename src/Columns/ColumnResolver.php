@@ -27,11 +27,7 @@ class ColumnResolver {
 
     public function resolve(ParsedColumn $column, Model $root): Column {
         $terminal = $this->terminal($root, $column->expression->path);
-        $definitions = $this->registry->definitions($terminal::class);
-
-        if ($definitions === null) {
-            error('undeclared-model');
-        }
+        $definitions = $this->registry->requireDefinitions($terminal::class);
 
         $definition = $this->definition($definitions, $column->expression->field);
         $cast = $this->cast($terminal, $column->expression->field);
@@ -201,9 +197,7 @@ class ColumnResolver {
 
         $model = $related->getRelated()::class;
 
-        if ($this->registry->of($model) === null) {
-            error('undeclared-model');
-        }
+        $this->registry->requireMetadata($model);
 
         return new RelationOptions($model, column: $column->expression->path === [] && $column->expression->aggregate === null ? $field : null);
     }

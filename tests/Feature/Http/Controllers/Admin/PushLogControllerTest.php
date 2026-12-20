@@ -64,6 +64,10 @@ class PushLogControllerTest extends FeatureTestCase {
     public function test_resend_copies_the_log_and_queues_it(): void {
         $log = $this->schedule();
 
+        $log->status = MessageStatus::Success;
+
+        $log->save();
+
         Queue::fake();
 
         $resentId = $this->send("admin/push-log/{$log->id}/resend")->json('data.id');
