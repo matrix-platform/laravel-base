@@ -4,10 +4,13 @@ namespace Tests\Feature\Http\Controllers\Admin;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use MatrixPlatform\Http\Controllers\Admin\UserController;
+use MatrixPlatform\Models\ManipulationLog;
+use MatrixPlatform\Models\ManipulationType;
 use MatrixPlatform\Models\PasskeyCredential;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLog;
@@ -51,7 +54,7 @@ class UserControllerTest extends FeatureTestCase {
             'mail' => null,
             'phone' => null,
             'password' => null,
-            'group_id' => null,
+            'group_ids' => [],
             'disabled' => false,
             'enable_time' => null,
             'disable_time' => null,
@@ -88,15 +91,10 @@ class UserControllerTest extends FeatureTestCase {
         return UserFactory::new()->createOne(['id' => $id, 'permissions' => $permissions])->createToken();
     }
 
-    public function test_the_listing_joins_the_group_title_and_labels_the_boolean(): void {
-        $group = GroupFactory::new()->createOne(['title__tw' => 'Editors', 'title__en' => 'Editors']);
-
-        UserFactory::new()->createOne(['username' => 'zoe', 'group_id' => $group->id, 'disabled' => true]);
+    public function test_the_listing_labels_the_boolean(): void {
+        UserFactory::new()->createOne(['username' => 'zoe', 'disabled' => true]);
 
         $response = $this->send($this->signIn(User::ROOT), 'admin/user');
-        $rows = array_column($response->json('data.rows'), 'group_title', 'username');
-
-        $this->assertSame('Editors', $rows['zoe']);
 
         $disabled = $this->columnByName($response->json('data.columns'), 'disabled');
         $titles = array_column($disabled['options'], 'title', 'id');
@@ -105,16 +103,6 @@ class UserControllerTest extends FeatureTestCase {
         $this->assertArrayHasKey(1, $titles);
         $this->assertArrayHasKey(0, $titles);
         $this->assertNotSame($titles[1], $titles[0]);
-    }
-
-    public function test_the_new_form_titles_group_id_options_with_the_groups_translated_title(): void {
-        $group = GroupFactory::new()->createOne(['title__tw' => 'Editors', 'title__en' => 'Editors']);
-
-        $columns = $this->send($this->signIn(User::ROOT), 'admin/user/new')->json('data.columns');
-        $groupId = $this->columnByName($columns, 'group_id');
-
-        $this->assertSame($group->id, $groupId['options'][0]['id']);
-        $this->assertSame('Editors', $groupId['options'][0]['title']);
     }
 
     public function test_an_admin_never_sees_the_root_account(): void {
@@ -372,6 +360,145 @@ class UserControllerTest extends FeatureTestCase {
         $this->assertNotEmpty($permissions['options']);
 
         $this->assertStringContainsString('"permissions":{}', strval($response->getContent()));
+    }
+
+    public function test_the_account_form_offers_every_group_as_a_multi_select(): void {
+        $group = GroupFactory::new()->createOne(['title__tw' => 'Editors', 'title__en' => 'Editors']);
+
+        $column = $this->columnByName($this->send($this->signIn(User::ROOT), 'admin/user/new')->json('data.columns'), 'group_ids');
+
+        $this->assertSame('multi-select', $column['presentation']);
+        $this->assertSame([$group->id], array_column($column['options'], 'id'));
+        $this->assertSame(['Editors'], array_column($column['options'], 'title'));
+    }
+
+    public function test_groups_written_through_the_form_are_read_back_by_the_form_and_the_listing(): void {
+        $token = $this->signIn(self::ADMIN);
+        $editors = GroupFactory::new()->createOne();
+        $buyers = GroupFactory::new()->createOne();
+
+        $id = strval($this->send($token, 'admin/user/insert', $this->form(['group_ids' => [$buyers->id, $editors->id]]))->json('data.id'));
+        $expected = [$editors->id, $buyers->id];
+
+        sort($expected);
+
+        $this->assertSame($expected, User::query()->findOrFail($id)->group_ids);
+        $this->send($token, "admin/user/{$id}")->assertJsonPath('data.data.group_ids', $expected);
+
+        $rows = array_column($this->send($token, 'admin/user')->json('data.rows'), 'group_ids', 'username');
+
+        $this->assertSame($expected, $rows['newbie']);
+    }
+
+    public function test_an_update_replaces_the_groups_and_an_empty_list_removes_them_all(): void {
+        $token = $this->signIn(self::ADMIN);
+        $editors = GroupFactory::new()->createOne();
+        $buyers = GroupFactory::new()->createOne();
+        $id = strval($this->send($token, 'admin/user/insert', $this->form(['group_ids' => [$editors->id]]))->json('data.id'));
+
+        $this->send($token, "admin/user/{$id}/update", $this->form(['group_ids' => [$buyers->id]]))->assertJsonPath('success', true);
+
+        $this->assertSame([$buyers->id], User::query()->findOrFail($id)->group_ids);
+
+        $this->send($token, "admin/user/{$id}/update", $this->form(['group_ids' => []]))->assertJsonPath('success', true);
+
+        $this->assertSame([], User::query()->findOrFail($id)->group_ids);
+    }
+
+    public function test_an_unknown_group_is_refused_and_nothing_is_written(): void {
+        $token = $this->signIn(self::ADMIN);
+        $group = GroupFactory::new()->createOne();
+
+        $response = $this->send($token, 'admin/user/insert', $this->form(['group_ids' => [$group->id, $group->id + 1000]]));
+
+        $response->assertJson(['code' => 422, 'error' => 'validation-failed']);
+        $response->assertJsonPath('fields.group_ids.0', 'in');
+        $this->assertNull(User::query()->where('username', 'newbie')->first());
+    }
+
+    public function test_a_group_id_that_is_not_a_valid_key_is_refused(): void {
+        $token = $this->signIn(self::ADMIN);
+
+        foreach (['abc', '99999999999999999999'] as $id) {
+            $response = $this->send($token, 'admin/user/insert', $this->form(['group_ids' => [$id]]));
+
+            $response->assertJson(['code' => 422, 'error' => 'validation-failed']);
+            $response->assertJsonPath('fields.group_ids.0', 'in');
+        }
+    }
+
+    public function test_the_export_lists_every_group_title_of_an_account(): void {
+        $buyers = GroupFactory::new()->createOne(['title__tw' => 'Buyers', 'title__en' => 'Buyers']);
+        $editors = GroupFactory::new()->createOne(['title__tw' => 'Editors', 'title__en' => 'Editors']);
+
+        UserFactory::new()->createOne(['id' => 6000, 'username' => 'grouped', 'group_ids' => [$buyers->id, $editors->id]]);
+
+        $rows = array_column($this->send($this->signIn(self::ADMIN), 'admin/exportable-user/export')->json('data.rows'), 'group_ids', 'username');
+
+        $this->assertSame('Buyers, Editors', $rows['grouped']);
+    }
+
+    public function test_a_group_that_no_longer_exists_is_dropped_instead_of_blocking_the_save(): void {
+        $token = $this->signIn(self::ADMIN);
+        $kept = GroupFactory::new()->createOne();
+        $gone = $kept->id + 1000;
+        $user = UserFactory::new()->createOne(['username' => 'stale', 'group_ids' => [$kept->id, $gone]]);
+
+        $this->send($token, "admin/user/{$user->id}/update", $this->form([
+            'username' => 'stale',
+            'group_ids' => [$kept->id, $gone]
+        ]))->assertJsonPath('success', true);
+
+        $this->assertSame([$kept->id], User::query()->findOrFail($user->id)->group_ids);
+    }
+
+    public function test_the_listing_filters_accounts_by_any_of_the_chosen_groups(): void {
+        $token = $this->signIn(User::ROOT);
+        $editors = GroupFactory::new()->createOne();
+        $buyers = GroupFactory::new()->createOne();
+        $other = GroupFactory::new()->createOne();
+
+        UserFactory::new()->createOne(['username' => 'editor', 'group_ids' => [$editors->id]]);
+        UserFactory::new()->createOne(['username' => 'both', 'group_ids' => [$buyers->id, $editors->id]]);
+        UserFactory::new()->createOne(['username' => 'outsider', 'group_ids' => [$other->id]]);
+
+        $usernames = fn (array $ids): array => array_column($this->send($token, 'admin/user', [
+            'filters' => ['group_ids' => ['op' => 'in', 'value' => $ids]]
+        ])->json('data.rows'), 'username');
+
+        $this->assertEqualsCanonicalizing(['editor', 'both'], $usernames([$editors->id]));
+        $this->assertEqualsCanonicalizing(['editor', 'both'], $usernames([$editors->id, $buyers->id]));
+        $this->assertSame([], $usernames([]));
+    }
+
+    public function test_a_group_change_shows_up_in_the_accounts_own_log(): void {
+        $token = $this->signIn(self::ADMIN);
+        $editors = GroupFactory::new()->createOne();
+        $buyers = GroupFactory::new()->createOne();
+        $id = intval($this->send($token, 'admin/user/insert', $this->form(['group_ids' => [$editors->id]]))->json('data.id'));
+
+        $this->send($token, "admin/user/{$id}/update", $this->form(['group_ids' => [$buyers->id]]))->assertJsonPath('success', true);
+
+        $log = ManipulationLog::query()
+            ->where('data_type', 'base_user')
+            ->where('data_id', $id)
+            ->where('type', ManipulationType::Updated)
+            ->firstOrFail();
+
+        $this->assertSame(['group_ids' => [$editors->id]], Arr::only($log->before ?: [], 'group_ids'));
+        $this->assertSame(['group_ids' => [$buyers->id]], Arr::only($log->after ?: [], 'group_ids'));
+    }
+
+    public function test_groups_written_through_the_form_grant_their_permissions(): void {
+        $token = $this->signIn(self::ADMIN);
+        $readers = GroupFactory::new()->createOne(['permissions' => ['user' => ['query' => true]]]);
+        $id = strval($this->send($token, 'admin/user/insert', $this->form([
+            'username' => 'reader',
+            'enable_time' => now()->subMinute()->format('Y-m-d H:i:s'),
+            'group_ids' => [$readers->id]
+        ]))->json('data.id'));
+
+        $this->send(User::query()->findOrFail($id)->createToken(), 'admin/user')->assertJsonPath('success', true);
     }
 
     public function test_a_personal_grant_written_through_the_form_takes_effect(): void {

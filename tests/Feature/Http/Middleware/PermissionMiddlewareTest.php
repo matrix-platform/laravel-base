@@ -27,7 +27,7 @@ class PermissionMiddlewareTest extends FeatureTestCase {
      * @param array<string, array<string, bool>> $permissions
      */
     private function token(int $id, ?int $groupId = null, array $permissions = []): string {
-        return UserFactory::new()->createOne(['id' => $id, 'group_id' => $groupId, 'permissions' => $permissions])->createToken();
+        return UserFactory::new()->createOne(['id' => $id, 'group_ids' => $groupId === null ? [] : [$groupId], 'permissions' => $permissions])->createToken();
     }
 
     public function test_root_reaches_the_endpoint(): void {

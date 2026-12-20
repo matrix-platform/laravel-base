@@ -88,7 +88,6 @@ return [
     'drive.empty' => 'No files',
     'drive.field-full' => 'Limit reached',
     'drive.folders' => 'Folders',
-    'drive.group' => 'Group Files',
     'drive.home' => 'My Files',
     'drive.inspector-empty' => 'No item selected',
     'drive.kind' => 'Type',

@@ -88,7 +88,6 @@ return [
     'drive.empty' => 'ファイルがありません',
     'drive.field-full' => '上限に達しました',
     'drive.folders' => 'フォルダ',
-    'drive.group' => 'グループファイル',
     'drive.home' => 'マイファイル',
     'drive.inspector-empty' => '項目が選択されていません',
     'drive.kind' => '種類',

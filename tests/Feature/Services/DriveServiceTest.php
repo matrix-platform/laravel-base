@@ -46,8 +46,8 @@ class DriveServiceTest extends FeatureTestCase {
         return new UploadedFile($path, 'tone.wav', null, null, true);
     }
 
-    private function user(?int $groupId = null): User {
-        return UserFactory::new()->createOne(['group_id' => $groupId]);
+    private function user(int ...$groupIds): User {
+        return UserFactory::new()->createOne(['group_ids' => $groupIds]);
     }
 
     public function test_root_is_the_reserved_seeded_node(): void {
@@ -69,23 +69,27 @@ class DriveServiceTest extends FeatureTestCase {
         $this->assertNull($first->parent_id);
     }
 
-    public function test_group_is_null_without_a_group(): void {
-        $this->assertNull($this->service()->group($this->user()));
+    public function test_groups_is_empty_without_a_group(): void {
+        $this->assertCount(0, $this->service()->groups($this->user()));
     }
 
-    public function test_group_is_created_once_per_group_and_reuses_the_groups_own_id(): void {
-        $group = GroupFactory::new()->createOne();
+    public function test_groups_creates_one_anchor_per_group_once_and_reuses_the_groups_own_id(): void {
+        $later = GroupFactory::new()->createOne();
+        $earlier = GroupFactory::new()->createOne();
         $service = $this->service();
-        $member = $this->user($group->id);
-        $first = $service->group($member);
-        $second = $service->group($member);
+        $member = $this->user($later->id, $earlier->id);
 
-        $this->assertNotNull($first);
-        $this->assertNotNull($second);
-        $this->assertSame($group->id, $first->id);
-        $this->assertSame($first->id, $second->id);
-        $this->assertSame($group->title__en, $first->name);
-        $this->assertNull($first->parent_id);
+        $ids = [$earlier->id, $later->id];
+
+        sort($ids);
+
+        $first = $service->groups($member);
+        $second = $service->groups($member);
+
+        $this->assertSame($ids, $first->pluck('id')->all());
+        $this->assertSame($ids, $second->pluck('id')->all());
+        $this->assertSame([$later->title__en], $first->where('id', $later->id)->pluck('name')->all());
+        $this->assertSame([null, null], $first->pluck('parent_id')->all());
     }
 
     public function test_children_of_root_is_unaffected_by_home_or_group_creation(): void {
@@ -93,7 +97,7 @@ class DriveServiceTest extends FeatureTestCase {
         $root = $service->root();
 
         $service->home($this->user());
-        $service->group($member = $this->user(GroupFactory::new()->createOne()->id));
+        $service->groups($member = $this->user(GroupFactory::new()->createOne()->id));
         $service->createFolder($root, 'shared', $this->user());
 
         $names = $service

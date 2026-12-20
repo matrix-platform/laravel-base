@@ -43,7 +43,7 @@ class DrivePermissionService {
         }
 
         return $anchor->id === $user->id
-            || ($user->group_id !== null && $anchor->id === $user->group_id)
+            || $user->inGroup($anchor->id)
             || $anchor->id === DriveNode::ROOT;
     }
 

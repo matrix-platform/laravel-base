@@ -90,13 +90,11 @@ class DriveController extends BaseController {
     }
 
     /**
-     * @return ?array<string, mixed>
+     * @return list<array<string, mixed>>
      */
     #[Action]
-    public function group(): ?array {
-        $node = $this->service->group(actor()->requireUser());
-
-        return $node === null ? null : $this->present($node);
+    public function groups(): array {
+        return $this->presentAll($this->service->groups(actor()->requireUser()), false);
     }
 
     /**

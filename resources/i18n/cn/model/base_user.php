@@ -12,9 +12,7 @@ return [
 
     'phone' => '电话',
 
-    'group_id' => '群组',
-
-    'group_title' => '群组',
+    'group_ids' => '群组',
 
     'disabled' => '停用',
 

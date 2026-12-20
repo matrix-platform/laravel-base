@@ -51,11 +51,11 @@ class AdminPermissionTest extends FeatureTestCase {
         app()->forgetInstance(Resources::class);
     }
 
-    private function permission(int $id, ?int $groupId = null): AdminPermission {
+    private function permission(int $id, int ...$groupIds): AdminPermission {
         $user = new User();
 
         $user->id = $id;
-        $user->group_id = $groupId;
+        $user->group_ids = array_values($groupIds);
         $user->permissions = array_key_exists($id, $this->granted) ? $this->granted[$id] : [];
 
         return new AdminPermission($user, app(Menus::class));
@@ -120,6 +120,20 @@ class AdminPermissionTest extends FeatureTestCase {
         $this->route('admin/user');
 
         $this->assertNotNull($this->permission(self::REGULAR, 77)->getCurrentMenu());
+    }
+
+    public function test_grants_from_every_group_are_combined(): void {
+        $this->grantGroup(77, ['user' => ['query' => true]]);
+        $this->grantGroup(78, ['user' => ['delete' => true]]);
+
+        $this->route('admin/user/delete');
+
+        $this->assertNotNull($this->permission(self::REGULAR, 77, 78)->getCurrentMenu());
+        $this->assertNull($this->permission(self::REGULAR, 77)->getCurrentMenu());
+
+        $this->route('admin/user');
+
+        $this->assertNotNull($this->permission(self::REGULAR, 77, 78)->getCurrentMenu());
     }
 
     public function test_a_group_grant_is_ignored_when_the_user_has_no_group(): void {

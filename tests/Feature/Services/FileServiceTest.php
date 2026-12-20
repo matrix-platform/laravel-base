@@ -134,8 +134,8 @@ class FileServiceTest extends FeatureTestCase {
         return new FileService();
     }
 
-    private function user(?int $groupId = null): User {
-        return UserFactory::new()->createOne(['group_id' => $groupId]);
+    private function user(int ...$groupIds): User {
+        return UserFactory::new()->createOne(['group_ids' => $groupIds]);
     }
 
     private function source(string $path): string {

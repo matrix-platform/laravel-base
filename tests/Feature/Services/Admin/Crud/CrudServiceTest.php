@@ -485,13 +485,13 @@ class CrudServiceTest extends FeatureTestCase {
     public function test_a_readonly_column_never_takes_the_input(): void {
         $id = (new InsertService(User::class))
             ->standalone(true)
-            ->columns(['*username', '!disabled', '!group_id'])
-            ->insert(['username' => 'reader', 'disabled' => true, 'group_id' => 7])['id'];
+            ->columns(['*username', '!disabled', '!phone'])
+            ->insert(['username' => 'reader', 'disabled' => true, 'phone' => '0912345678'])['id'];
 
         $user = User::query()->findOrFail(intval($id));
 
         $this->assertFalse($user->disabled);
-        $this->assertNull($user->group_id);
+        $this->assertNull($user->phone);
     }
 
     public function test_a_readonly_column_does_not_have_to_be_sent(): void {

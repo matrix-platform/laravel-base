@@ -5,7 +5,9 @@ namespace MatrixPlatform\Models\Declarations;
 use MatrixPlatform\Columns\Declarations\Declares;
 use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Declarations\Definitions;
+use MatrixPlatform\Columns\Options\RelationOptions;
 use MatrixPlatform\Columns\Presentation;
+use MatrixPlatform\Models\Group;
 use MatrixPlatform\Support\Metadata;
 
 class UserDeclaration implements Declares {
@@ -22,7 +24,7 @@ class UserDeclaration implements Declares {
                 'mail' => Definition::text(rule: ['email']),
                 'phone' => Definition::text(),
                 'password' => Definition::text(Presentation::Password, fn (): array => ['exclude_if:password,null', 'password_format:admin']),
-                'group_id' => Definition::integer()
+                'group_ids' => Definition::json(Presentation::MultiSelect, options: new RelationOptions(Group::class))
             ],
             Definitions::disabled(),
             [

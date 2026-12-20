@@ -3,7 +3,6 @@
 namespace MatrixPlatform\Support;
 
 use Illuminate\Routing\Route;
-use MatrixPlatform\Models\Group;
 use MatrixPlatform\Models\User;
 
 class AdminPermission {
@@ -99,9 +98,13 @@ class AdminPermission {
      * @return array<string, mixed>
      */
     private function collect(): array {
-        $group = $this->user->group_id === null ? null : Group::query()->find($this->user->group_id);
+        $permissions = [];
 
-        return array_replace_recursive($group === null ? [] : $group->permissions, $this->user->permissions);
+        foreach ($this->user->groups() as $group) {
+            $permissions = array_replace_recursive($permissions, $group->permissions);
+        }
+
+        return array_replace_recursive($permissions, $this->user->permissions);
     }
 
     private function denied(?string $path, ?string $tag): bool {

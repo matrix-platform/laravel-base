@@ -496,7 +496,7 @@ class AuthControllerTest extends FeatureTestCase {
                 'mail' => null,
                 'phone' => null,
                 'password' => null,
-                'group_id' => null,
+                'group_ids' => [],
                 'disabled' => false,
                 'enable_time' => null,
                 'disable_time' => null,

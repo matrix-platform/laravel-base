@@ -9,6 +9,7 @@ use MatrixPlatform\Models\ManipulationType;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLog;
 use MatrixPlatform\Models\UserLogType;
+use Tests\Factories\GroupFactory;
 use Tests\Factories\UserFactory;
 use Tests\FeatureTestCase;
 
@@ -89,6 +90,33 @@ class UserTest extends FeatureTestCase {
 
         $this->assertSame('original', array_get_value($before, 'name'));
         $this->assertArrayNotHasKey('secret', $before);
+    }
+
+    public function test_an_account_whose_group_ids_is_null_belongs_to_no_group(): void {
+        $group = GroupFactory::new()->createOne();
+        $user = UserFactory::new()->createOne(['group_ids' => [$group->id]]);
+
+        $user->group_ids = null;
+        $user->save();
+
+        $fresh = User::query()->findOrFail($user->id);
+
+        $this->assertNull($fresh->group_ids);
+        $this->assertCount(0, $fresh->groups());
+        $this->assertFalse($fresh->inGroup($group->id));
+    }
+
+    public function test_groups_lists_the_accounts_groups_by_id_and_skips_one_that_is_gone(): void {
+        $later = GroupFactory::new()->createOne();
+        $earlier = GroupFactory::new()->createOne();
+        $ids = [$earlier->id, $later->id];
+
+        sort($ids);
+
+        $user = UserFactory::new()->createOne(['group_ids' => [$later->id, $earlier->id, max($ids) + 1000]]);
+
+        $this->assertSame($ids, $user->groups()->pluck('id')->all());
+        $this->assertTrue($user->inGroup($later->id));
     }
 
     public function test_logins_keep_only_the_login_logs_of_the_user(): void {

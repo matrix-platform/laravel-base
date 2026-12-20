@@ -11,7 +11,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\DriveNodeType;
-use MatrixPlatform\Models\Group;
 use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\ManipulationType;
 use MatrixPlatform\Models\User;
@@ -129,17 +128,21 @@ class DriveService {
         return $query->findOrFail((int) $id);
     }
 
-    public function group(User $user): ?DriveNode {
-        if ($user->group_id === null) {
-            return null;
+    /**
+     * @return Collection<int, DriveNode>
+     */
+    public function groups(User $user): Collection {
+        $nodes = new Collection();
+
+        foreach ($user->groups() as $group) {
+            $nodes->push($this->findOrCreateAnchor($group->id, function () use ($group): string {
+                $title = $this->subject->title($group);
+
+                return $title === null ? "group-{$group->id}" : $title;
+            }));
         }
 
-        return $this->findOrCreateAnchor($user->group_id, function () use ($user): string {
-            $group = Group::query()->find($user->group_id);
-            $title = $group === null ? null : $this->subject->title($group);
-
-            return $title === null ? "group-{$user->group_id}" : $title;
-        });
+        return $nodes;
     }
 
     public function home(User $user): DriveNode {

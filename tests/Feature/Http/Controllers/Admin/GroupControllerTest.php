@@ -303,12 +303,21 @@ class GroupControllerTest extends FeatureTestCase {
     public function test_deleting_a_group_with_users_is_refused(): void {
         $group = GroupFactory::new()->createOne();
 
-        UserFactory::new()->createOne(['group_id' => $group->id]);
+        UserFactory::new()->createOne(['group_ids' => [$group->id]]);
 
         $response = $this->send('admin/group/delete', ['id' => $group->id]);
 
         $response->assertJsonPath('error', 'data-in-use');
         $response->assertJsonPath('count', 1);
+        $this->assertNotNull(Group::query()->find($group->id));
+    }
+
+    public function test_deleting_a_group_is_refused_for_an_account_that_belongs_to_several_groups(): void {
+        $group = GroupFactory::new()->createOne();
+
+        UserFactory::new()->createOne(['group_ids' => [GroupFactory::new()->createOne()->id, $group->id]]);
+
+        $this->send('admin/group/delete', ['id' => $group->id])->assertJsonPath('error', 'data-in-use');
         $this->assertNotNull(Group::query()->find($group->id));
     }
 

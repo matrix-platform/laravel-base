@@ -11,6 +11,7 @@ use MatrixPlatform\Models\DriveNode;
 use MatrixPlatform\Models\DriveNodeType;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Services\Admin\DriveService;
+use Tests\Factories\GroupFactory;
 use Tests\Factories\UserFactory;
 use Tests\FeatureTestCase;
 use Tests\Support\UsesRemoteDisk;
@@ -378,8 +379,21 @@ class DriveControllerTest extends FeatureTestCase {
         $this->send("admin/drive/{$root}")->assertJsonPath('data.name', 'root');
     }
 
-    public function test_group_is_null_for_a_user_without_a_group(): void {
-        $this->send('admin/drive/group')->assertJsonPath('data', null);
+    public function test_groups_is_empty_for_a_user_without_a_group(): void {
+        $this->send('admin/drive/groups')->assertJsonPath('data', []);
+    }
+
+    public function test_groups_lists_a_folder_for_every_group_of_the_user(): void {
+        $editors = GroupFactory::new()->createOne(['title__tw' => 'Editors', 'title__en' => 'Editors']);
+        $buyers = GroupFactory::new()->createOne(['title__tw' => 'Buyers', 'title__en' => 'Buyers']);
+        $user = UserFactory::new()->createOne(['id' => self::REGULAR, 'group_ids' => [$buyers->id, $editors->id]]);
+
+        $data = $this->withToken($user->createToken())
+            ->postJson('admin/drive/groups')
+            ->json('data');
+
+        $this->assertSame([$editors->id, $buyers->id], array_column($data, 'id'));
+        $this->assertSame(['Editors', 'Buyers'], array_column($data, 'name'));
     }
 
     public function test_renaming_a_node(): void {

@@ -12,9 +12,7 @@ return [
 
     'phone' => '電話番号',
 
-    'group_id' => 'グループ',
-
-    'group_title' => 'グループ',
+    'group_ids' => 'グループ',
 
     'disabled' => '無効化',
 

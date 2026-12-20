@@ -2,7 +2,7 @@
 
 namespace MatrixPlatform\Models;
 
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use MatrixPlatform\Attributes\Declared;
@@ -17,7 +17,7 @@ use MatrixPlatform\Models\Declarations\UserDeclaration;
  * @property ?string $name
  * @property ?string $mail
  * @property ?string $phone
- * @property ?int $group_id
+ * @property list<int>|null $group_ids
  * @property ?string $secret
  * @property ?Carbon $confirmed_time
  * @property-read array<string, array<string, bool>> $permissions
@@ -50,6 +50,7 @@ class User extends BaseModel {
 
     protected $attributes = [
         'disabled' => false,
+        'group_ids' => '[]',
         'permissions' => '{}'
     ];
 
@@ -62,19 +63,58 @@ class User extends BaseModel {
 
     protected array $untraceable = ['password', 'secret'];
 
+    /**
+     * @param list<int> $ids
+     */
+    public function assignGroups(array $ids): bool {
+        $existing = Group::query()
+            ->whereKey($ids)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        if (array_diff($ids, $existing, $this->getOriginal('group_ids') ?: []) !== []) {
+            return false;
+        }
+
+        $this->setAttribute('group_ids', $existing);
+
+        return true;
+    }
+
     public function createToken(): string {
         return AuthToken::issue(IdentityType::User, $this->id);
     }
 
     /**
-     * @return BelongsTo<Group, $this>
+     * @return list<int>
      */
-    public function group(): BelongsTo {
-        return $this->belongsTo(Group::class);
+    public function groupIds(): array {
+        return $this->group_ids ?: [];
+    }
+
+    /**
+     * @return Collection<int, Group>
+     */
+    public function groups(): Collection {
+        $ids = $this->groupIds();
+
+        if ($ids === []) {
+            return new Collection();
+        }
+
+        return Group::query()
+            ->whereKey($ids)
+            ->orderBy('id')
+            ->get();
     }
 
     public function hasMfaEnabled(): bool {
         return $this->confirmed_time !== null;
+    }
+
+    public function inGroup(int $id): bool {
+        return in_array($id, $this->groupIds(), true);
     }
 
     /**
@@ -117,6 +157,7 @@ class User extends BaseModel {
             'disable_time' => 'datetime',
             'disabled' => 'boolean',
             'enable_time' => 'datetime',
+            'group_ids' => 'array',
             'password' => 'hashed',
             'permissions' => PermissionMap::class,
             'secret' => 'encrypted'

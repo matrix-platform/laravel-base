@@ -12,9 +12,7 @@ return [
 
     'phone' => 'Phone',
 
-    'group_id' => 'Group',
-
-    'group_title' => 'Group',
+    'group_ids' => 'Groups',
 
     'disabled' => 'Disabled',
 

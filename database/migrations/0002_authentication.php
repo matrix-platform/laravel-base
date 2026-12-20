@@ -32,15 +32,13 @@ return new class extends Migration {
             $table->text('name')->nullable();
             $table->text('mail')->nullable();
             $table->text('phone')->nullable();
-            $table->integer('group_id')->nullable();
+            $table->jsonb('group_ids')->nullable();
             $table->text('secret')->nullable();
             $table->timestamp('confirmed_time')->nullable();
             $table->jsonb('permissions')->nullable();
             $table->schedules();
             $table->boolean('disabled');
             $table->auditings();
-
-            $table->foreign('group_id')->references('id')->on('base_group');
         });
 
         Schema::create('base_user_log', function (BaseBlueprint $table) {

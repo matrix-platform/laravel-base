@@ -342,7 +342,7 @@ token 兩種帶法:`Authorization: Bearer {token}`,或登入時自動下的 `mat
 2. **`group => true` 的節點是授權單位**,它**直接**子節點的 `tag` 匯總成可以授予的動作。帶 `tag` 的非 group 節點,`parent` 必須是 group;掛在另一個非 group 節點底下(例如 `widget/{id}/update` 的 parent 寫成 `widget/{id}`)會在讀選單時丟 `LogicException`——那種形狀在權限樹上勾得到、執行時卻永遠打不開。
 3. **每一個端點都必須有對應的節點。漏一個,那個端點對所有人打不到 —— 包含 ROOT。** 掛在 `permission-api` 群組裡的 `ActionRoutes::mount()` / `scan()` 只註冊選單有節點的 action,沒節點的路由根本不存在,回 404 `endpoint-not-found`;自己用 `Route::post()` 掛在群組裡的路由照常註冊,沒節點則由 `permission-api` 擋成 403。選單一律只來自檔案(不讀 `base_resource_override`,讀選單不碰資料庫),路由在開機時就依當下的 `admin-menus` 定案。
 
-權限值存在 `base_user.permissions` 與 `base_group.permissions` 兩個 jsonb 欄位,形狀是 `{"widget": {"query": true}}`。
+權限值存在 `base_user.permissions` 與 `base_group.permissions` 兩個 jsonb 欄位,形狀是 `{"widget": {"query": true}}`。一個帳號可以屬於多個群組(`base_user.group_ids`,群組 id 的 jsonb 陣列),生效的權限是所有群組權限的聯集,再疊上帳號自己的 `permissions`。
 
 **等級寫在主鍵裡:**
 
@@ -1096,7 +1096,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/file/update` | 登入 |
 | POST | `admin/drive/root` | 登入 |
 | POST | `admin/drive/home` | 登入 |
-| POST | `admin/drive/group` | 登入 |
+| POST | `admin/drive/groups` | 登入 |
 | POST | `admin/drive/{id}` | 登入 |
 | POST | `admin/drive/{id}/children` | 登入 |
 | POST | `admin/drive/{id}/folder` | 登入 |
@@ -1494,7 +1494,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `base_auth_token` | 各身分的登入 token |
 | `base_city` | 縣市 |
 | `base_city_area` | 行政區 |
-| `base_drive_node` | 雲端硬碟節點(資料夾與檔案共用同一張表);root/home/群組三個固定區域,軟刪除、無永久刪除 |
+| `base_drive_node` | 雲端硬碟節點(資料夾與檔案共用同一張表);root、home 與帳號每個群組各一個的固定區域(`admin/drive/groups` 依群組 id 排序列出),軟刪除、無永久刪除 |
 | `base_encryption_key` | API 傳輸加密的金鑰圈(EC P-256;私鑰以 `APP_KEY` 加密存放),`expire_time` 是輪替後的寬限期終點 |
 | `base_file` | 上傳檔案(含去重雜湊與媒體資訊) |
 | `base_group` | 後台群組 |
@@ -1514,7 +1514,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `base_sms_log` | 簡訊佇列與寄送結果 |
 | `base_telegram_log` | Telegram 佇列與送達結果 |
 | `base_telegram_subscription` | 後台使用者(`User`)的 Telegram 綁定(user_id / chat_id / username) |
-| `base_user` | 後台帳號(含選填的姓名 `name`、信箱 `mail`、電話 `phone`) |
+| `base_user` | 後台帳號(含選填的姓名 `name`、信箱 `mail`、電話 `phone`,以及所屬群組 `group_ids`) |
 | `base_user_log` | 後台帳號的登入、登出、登入失敗、改密碼、MFA 與 Passkey 紀錄 |
 | `base_vendor` | 廠商 |
 | `base_vendor_log` | 廠商行為紀錄 |
@@ -1942,9 +1942,10 @@ php artisan matrix:clear-resource-cache
 |---|---|
 | **權限樹只認四個動作** | `query` / `insert` / `update` / `delete`。選單節點上寫別的 `tag`（例如 `system`）不會變成可勾選的權限項目 |
 | **手寫進資料庫的權限,形狀錯了會被靜默丟掉** | 存進去的形狀必須是 `{"路徑": {"動作": true}}`。值只認 `true`、`1`、`"1"`(寫入時一律存成 `true`),其他值(包括 `"true"`、`"false"` 這類字串)的項目在下一次寫入時就消失,而且不會有任何錯誤 |
+| **帳號的群組存在 `base_user.group_ids`** | jsonb 陣列,表單上是多選欄位;欄位可為 null(比照 `permissions`,預設值 `[]` 寫在 model 的 `$attributes`,資料庫沒有預設值),讀取時 null 視同沒有群組。存檔時由 `UserController` 的 guard 檢查,再交給 `User::assignGroups()` 整理:每個 id 都必須是合法的鍵值(非負整數,不超過 `BaseBuilder::MAX_KEY`,檢查由 `BaseBuilder::keys()` 負責),新加入的 id 也必須是存在的群組,否則回 422 `validation-failed`(`group_ids: in`),整筆不寫入;帳號原本就有、但群組已不存在的 id 會被默默移除,避免帳號因為殘留的 id 永遠存不了檔;通過後去重、依 id 排序再寫入。群組變動跟其他欄位一樣記在帳號自己的異動紀錄裡。清單的群組篩選是「屬於任一選定群組」(`UserController::filters()`,以 jsonb 包含查詢),篩選值同樣用 `BaseBuilder::keys()` 檢查,不合法回 `invalid-filter-value`。**資料庫沒有外鍵保護這個欄位**:直接寫 SQL 或繞過 `UserController` 寫入時,要自己確保群組存在,而且 id 要存成數字(存成字串時,刪除群組前的檢查與檔案庫權限都比對不到)。刪除群組時,`GroupController` 以 `group_ids` 包含該 id 的帳號數擋下(`data-in-use`)。匯入不支援多選欄位,所以匯入的帳號沒有群組 |
 | **能編輯帳號或群組的人,可以授出任何權限** | 寫入不看編輯者自己有哪些權限,權限樹上的動作都能授出或拿掉(含編輯自己的帳號、指派任何群組);白名單以外的權限（例如維運用 SQL 寫的）會被保留。`user` / `group` 的 `update` / `insert` 權限等同最高權限,只給信任的人 |
 | **`guard` 是疊加的,套件先、宿主後** | 宿主看到的是已經過濾的值,而且無法覆蓋套件自己的 guard（例如「不能刪自己」） |
-| **`user` 的 `copy` 與 `export` 同受等級範圍約束** | 與 `get` / `update` / `delete` 一樣,管不到的帳號一律 `data-not-found`、匯不出來。`export` 是宿主加選單節點就開啟;`copy` 加了節點也會撞唯一欄位(`user` 的 `username`、`group` 的 `title`)而回 500,要開就得覆寫 `onCopy()` 改掉唯一欄位——`user` 另外要把 `password`、`secret`、`confirmed_time` 清掉,否則複本沿用原帳號的密碼與 MFA,`permissions`、`group_id` 也照抄;`sort` 對 `user` 不可用（`base_user` 沒有 `ranking` 欄位）。`group` 不受等級範圍約束 |
+| **`user` 的 `copy` 與 `export` 同受等級範圍約束** | 與 `get` / `update` / `delete` 一樣,管不到的帳號一律 `data-not-found`、匯不出來。`export` 是宿主加選單節點就開啟;`copy` 加了節點也會撞唯一欄位(`user` 的 `username`、`group` 的 `title`)而回 500,要開就得覆寫 `onCopy()` 改掉唯一欄位——`user` 另外要把 `password`、`secret`、`confirmed_time` 清掉,否則複本沿用原帳號的密碼與 MFA,`permissions`、`group_ids` 也照抄;`sort` 對 `user` 不可用（`base_user` 沒有 `ranking` 欄位）。`group` 不受等級範圍約束 |
 | **`password` 的 key 一定要送,值可以留空** | 完全不送 key 會回 422 `present`(更新是全量覆寫,漏送等於前端壞了)。送 `null` 或空字串則不寫入 —— 編輯保留原密碼與 session,新增建出沒有密碼、登不進來的帳號。只有非空值才必須符合 `admin.password-pattern`,編輯成功後撤銷該帳號全部 session |
 | **預先雜湊的值當密碼會被原樣存進去** | 政策只有 `admin.password-pattern` 一道,而 bcrypt hash 通過它(60 碼、含英文與數字)。`hashed` cast 對已雜湊的值不再雜湊,所以前端若先雜湊再送,該帳號之後得拿 hash 字串當密碼才能登入,而且沒有任何錯誤訊息 |
 | **`whereActive()` 把 `enable_time` 為 NULL 的列一律當成未啟用** | 對 `user` 的表徵是「後台建的帳號沒填啟用時間就登不進來」（`enable_time` 要非 null 且已到,而表單沒把它設成必填,症狀是「帳號或密碼錯誤」,看不出真正原因）;對 `base_menu` 的表徵是 `api/common/menu`（匿名端點）**靜默回空選單** —— 沒有報錯路徑,debug 起來毫無線索 |

@@ -45,8 +45,8 @@ class DrivePermissionServiceTest extends FeatureTestCase {
         return new DrivePermissionService();
     }
 
-    private function user(?int $groupId = null): User {
-        return UserFactory::new()->createOne(['group_id' => $groupId]);
+    private function user(int ...$groupIds): User {
+        return UserFactory::new()->createOne(['group_ids' => $groupIds]);
     }
 
     public function test_anyone_may_access_the_public_root_zone(): void {
@@ -80,6 +80,15 @@ class DrivePermissionServiceTest extends FeatureTestCase {
         $shared = $this->child($groupFolder, 'shared.csv');
 
         $this->assertTrue($this->service()->allowed($shared, $member));
+    }
+
+    public function test_a_member_of_several_groups_may_access_every_group_anchor(): void {
+        $first = GroupFactory::new()->createOne();
+        $second = GroupFactory::new()->createOne();
+        $member = $this->user($first->id, $second->id);
+
+        $this->assertTrue($this->service()->allowed($this->anchor($first->id, strval($first->title__en)), $member));
+        $this->assertTrue($this->service()->allowed($this->anchor($second->id, strval($second->title__en)), $member));
     }
 
     public function test_someone_outside_the_group_may_not_access_the_group_anchor(): void {

@@ -88,7 +88,6 @@ return [
     'drive.empty' => '没有文件',
     'drive.field-full' => '已达数量上限',
     'drive.folders' => '文件夹',
-    'drive.group' => '群组文件',
     'drive.home' => '我的文件',
     'drive.inspector-empty' => '未选择任何项目',
     'drive.kind' => '类型',

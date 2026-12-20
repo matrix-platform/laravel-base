@@ -2,10 +2,12 @@
 
 namespace MatrixPlatform\Http\Controllers\Admin;
 
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use MatrixPlatform\Attributes\Action;
+use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\PasskeyCredential;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLogType;
@@ -82,6 +84,31 @@ class UserController extends CrudController {
         return $result;
     }
 
+    /**
+     * @return array<string, Closure>
+     */
+    protected function filters(): array {
+        return ['group_ids' => function (Builder $query, array $filter): void {
+            $ids = BaseBuilder::keys(array_get_value($filter, 'value'));
+
+            if ($ids === null) {
+                error('invalid-filter-value');
+            }
+
+            if ($ids === []) {
+                $query->whereRaw('1 = 0');
+
+                return;
+            }
+
+            $column = $query->getModel()->qualifyColumn('group_ids');
+
+            foreach ($ids as $id) {
+                $query->orWhereJsonContains($column, $id);
+            }
+        }];
+    }
+
     protected function onCopy(CopyService $service): CopyService {
         return $this->visible(parent::onCopy($service));
     }
@@ -101,7 +128,9 @@ class UserController extends CrudController {
     }
 
     protected function onInsert(InsertService $service): InsertService {
-        return parent::onInsert($service)->guard(app(PermissionTree::class)->filter());
+        return parent::onInsert($service)
+            ->guard(app(PermissionTree::class)->filter())
+            ->guard($this->guardGroups(...));
     }
 
     protected function onList(ListService $service): ListService {
@@ -116,7 +145,17 @@ class UserController extends CrudController {
     }
 
     protected function onUpdate(UpdateService $service): UpdateService {
-        return $this->visible(parent::onUpdate($service))->guard(app(PermissionTree::class)->filter());
+        return $this->visible(parent::onUpdate($service))
+            ->guard(app(PermissionTree::class)->filter())
+            ->guard($this->guardGroups(...));
+    }
+
+    private function guardGroups(User $model): void {
+        $ids = BaseBuilder::keys($model->getAttribute('group_ids'));
+
+        if ($ids === null || !$model->assignGroups($ids)) {
+            invalid('group_ids', 'in');
+        }
     }
 
     private function guardNotSelf(Model $model): void {

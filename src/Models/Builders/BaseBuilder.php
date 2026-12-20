@@ -14,6 +14,23 @@ class BaseBuilder extends Builder {
 
     const MAX_KEY = 2147483647;
 
+    /**
+     * @return list<int>|null
+     */
+    public static function keys(mixed $values): ?array {
+        $keys = [];
+
+        foreach ((array) $values as $value) {
+            if (!self::validKey($value)) {
+                return null;
+            }
+
+            $keys[] = intval($value);
+        }
+
+        return $keys;
+    }
+
     private static function validKey(mixed $id): bool {
         if (is_int($id)) {
             return $id >= 0 && $id <= self::MAX_KEY;
