@@ -11,6 +11,7 @@ use MatrixPlatform\Support\MenuLocks;
 use MatrixPlatform\Support\UnitLocks;
 use Tests\Factories\UserFactory;
 use Tests\FeatureTestCase;
+use Tests\Stubs\TestFrozenMenuFields;
 use Tests\Stubs\TestLeafMenuFields;
 use Tests\Stubs\TestLockedMenuFields;
 use Tests\Stubs\TestLockingMenuTypeResolver;
@@ -36,6 +37,7 @@ class UnitLockTest extends FeatureTestCase {
         $this->useVariants([
             'unit-data' => [
                 'driver' => TestLockingMenuTypeResolver::class,
+                'frozen' => TestFrozenMenuFields::class,
                 'leaf' => TestLeafMenuFields::class,
                 'locked' => TestLockedMenuFields::class,
                 'social' => TestSocialFields::class,
@@ -133,6 +135,34 @@ class UnitLockTest extends FeatureTestCase {
         UnitLocks::release(fn () => $store->delete());
 
         $this->assertNull(Unit::query()->find($store->id));
+    }
+
+    public function test_a_frozen_unit_is_read_only_and_kept_but_still_takes_subunits(): void {
+        $company = $this->node(null, 'company', ['kind' => 'frozen']);
+
+        $this->assertNotContains('update', array_column($this->send("admin/unit/{$company->id}")->json('data.actions'), 'type'));
+
+        $this->send("admin/unit/{$company->id}/update", [
+            'title__tw' => 'renamed',
+            'title__en' => 'renamed',
+            'data__kind' => 'frozen',
+            'enable_time' => null,
+            'disable_time' => null
+        ])->assertJson(['success' => false, 'error' => 'unit-locked']);
+
+        $this->send('admin/unit/delete', ['id' => [$company->id]])->assertJson(['success' => false, 'error' => 'unit-locked']);
+
+        $this->send("admin/unit/{$company->id}/children/insert", [
+            'title__tw' => 'region',
+            'title__en' => 'region',
+            'data__platform' => 'facebook',
+            'data__url' => 'https://facebook.com/example',
+            'enable_time' => null,
+            'disable_time' => null
+        ])->assertJsonPath('success', true);
+
+        $this->assertSame('company', $company->refresh()->title__en);
+        $this->assertSame(1, Unit::query()->where('parent_id', $company->id)->count());
     }
 
 }

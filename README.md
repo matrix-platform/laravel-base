@@ -579,9 +579,10 @@ public function resolve(?Model $model, mixed $input): ?string {
 |---|---|---|
 | `Leaf` | 在它底下新增子項目(`menu-depth-exceeded`) | 其他操作 |
 | `Locked` | 刪除 | 其他操作 |
-| `Synced`(繼承 `Leaf`、`Locked`) | 刪除、新增(含複製出來的複本)、修改 `ranking` 與稽核欄位以外的任何欄位(含上下架時間)、在它底下新增子項目 | 排序(`arrange/save` 只改順序) |
+| `Frozen`(繼承 `Locked`) | 刪除、新增(含複製出來的複本)、修改 `ranking` 與稽核欄位以外的任何欄位(含上下架時間) | 排序(`arrange/save` 只改順序)、在它底下新增子項目 |
+| `Synced`(繼承 `Frozen`、`Leaf`) | `Frozen` 擋下的全部,加上在它底下新增子項目 | 排序 |
 
-`MenuChildrenController`、`UnitChildrenController`(共用 `TreeController`)另外處理畫面:`Synced` 項目的編輯頁所有欄位唯讀(複合欄位的子欄位跟著唯讀)、不出現儲存按鈕;`Leaf`(含 `Synced`)項目在清單上不列子項目數(不能點進下一層);`Locked`(含 `Synced`)項目的那一列沒有刪除按鈕;`arrange` 回傳的列與清單的列(清單只在有上下架欄位時)多一個 `fixed`(`true` = 只能排序、不能改上下架,前端的啟用開關停用),其餘列為 `false`。其他 controller 要同樣的效果,在 `onArrange` / `onList` 對 `ArrangeService` / `ListService` 呼叫 `fixed(fn (Model $row): bool => …)`。
+`MenuChildrenController`、`UnitChildrenController`(共用 `TreeController`)另外處理畫面:`Frozen`(含 `Synced`)項目的編輯頁所有欄位唯讀(複合欄位的子欄位跟著唯讀)、不出現儲存按鈕;`Leaf`(含 `Synced`)項目在清單上不列子項目數(不能點進下一層);`Locked`(含 `Frozen`、`Synced`)項目的那一列沒有刪除按鈕;`arrange` 回傳的列與清單的列(清單只在有上下架欄位時)多一個 `fixed`(`true` = 只能排序、不能改上下架,前端的啟用開關停用),其餘列為 `false`。其他 controller 要同樣的效果,在 `onArrange` / `onList` 對 `ArrangeService` / `ListService` 呼叫 `fixed(fn (Model $row): bool => …)`。
 
 資料由系統同步時(例如依其他資料表自動建立、更新、刪除選單項目),把寫入包在 `MenuLocks::release()`(單位用 `UnitLocks::release()`)裡就不受上述限制;兩者各自計算,包在 `MenuLocks::release()` 裡不會放行單位:
 

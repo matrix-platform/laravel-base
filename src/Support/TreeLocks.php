@@ -5,9 +5,9 @@ namespace MatrixPlatform\Support;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use MatrixPlatform\Columns\Declarations\Definitions;
+use MatrixPlatform\Columns\Declarations\Frozen;
 use MatrixPlatform\Columns\Declarations\Leaf;
 use MatrixPlatform\Columns\Declarations\Locked;
-use MatrixPlatform\Columns\Declarations\Synced;
 
 abstract class TreeLocks {
 
@@ -23,7 +23,7 @@ abstract class TreeLocks {
             error(static::prefix() . '-depth-exceeded');
         }
 
-        if (self::synced($node)) {
+        if (self::frozen($node)) {
             error(static::prefix() . '-locked');
         }
     }
@@ -32,6 +32,10 @@ abstract class TreeLocks {
         if (self::releases() === 0 && self::locked($node)) {
             error(static::prefix() . '-locked');
         }
+    }
+
+    public static function frozen(Model $node): bool {
+        return app(Variants::class)->variant(static::group(), $node, null) instanceof Frozen;
     }
 
     abstract protected static function group(): string;
@@ -75,10 +79,6 @@ abstract class TreeLocks {
         return array_key_exists(static::class, self::$released) ? self::$released[static::class] : 0;
     }
 
-    public static function synced(Model $node): bool {
-        return app(Variants::class)->variant(static::group(), $node, null) instanceof Synced;
-    }
-
     public static function updating(Model $node): void {
         if (self::releases() > 0) {
             return;
@@ -88,7 +88,7 @@ abstract class TreeLocks {
         $original = (new $class())->setRawAttributes($node->getRawOriginal(), true);
         $changed = array_diff(array_keys($node->getDirty()), ['ranking', ...array_keys(Definitions::auditings())]);
 
-        if ($changed !== [] && (self::synced($original) || self::synced($node))) {
+        if ($changed !== [] && (self::frozen($original) || self::frozen($node))) {
             error(static::prefix() . '-locked');
         }
     }
