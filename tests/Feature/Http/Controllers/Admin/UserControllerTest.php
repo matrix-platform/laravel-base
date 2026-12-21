@@ -12,9 +12,11 @@ use MatrixPlatform\Http\Controllers\Admin\UserController;
 use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\ManipulationType;
 use MatrixPlatform\Models\PasskeyCredential;
+use MatrixPlatform\Models\Unit;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLog;
 use MatrixPlatform\Models\UserLogType;
+use MatrixPlatform\Models\UserUnit;
 use MatrixPlatform\Routing\ActionRoutes;
 use MatrixPlatform\Services\Admin\MfaService;
 use PragmaRX\Google2FA\Google2FA;
@@ -188,6 +190,19 @@ class UserControllerTest extends FeatureTestCase {
 
         $this->assertNull(User::query()->find(6000));
         $this->assertFalse(UserLog::query()->where('user_id', 6000)->exists());
+    }
+
+    public function test_an_account_is_deleted_with_its_unit_assignments(): void {
+        UserFactory::new()->createOne(['id' => 6000, 'username' => 'managed-user']);
+
+        $unit = Unit::forceCreate(['title__tw' => 'store', 'title__en' => 'store', 'ranking' => 1]);
+
+        UserUnit::forceCreate(['user_id' => 6000, 'unit_id' => $unit->id]);
+
+        $this->send($this->signIn(self::ADMIN), 'admin/user/delete', ['id' => 6000])->assertJsonPath('success', true);
+
+        $this->assertNull(User::query()->find(6000));
+        $this->assertFalse(UserUnit::query()->where('user_id', 6000)->exists());
     }
 
     public function test_the_account_form_shows_the_contact_and_schedule_columns_outside_any_section(): void {

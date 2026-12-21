@@ -13,7 +13,9 @@ use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLogType;
 use MatrixPlatform\Services\FileService;
 use MatrixPlatform\Support\AdminPermission;
+use MatrixPlatform\Support\CurrentUnit;
 use MatrixPlatform\Support\RollbackCallbacks;
+use MatrixPlatform\Support\UnitTree;
 
 class AuthService {
 
@@ -135,15 +137,27 @@ class AuthService {
     }
 
     /**
-     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int}
+     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int, unit: ?int, unit_required: bool}
      */
     public function profile(?User $user): array {
+        $required = $user !== null && app(CurrentUnit::class)->required();
+        $granted = $user !== null && !$required;
+
         return [
-            'nodes' => $user === null ? [] : app(AdminPermission::class)->getMenuNodes(),
-            'denied' => $user === null ? [] : app(AdminPermission::class)->getDeniedGroups(),
+            'nodes' => $granted ? app(AdminPermission::class)->getMenuNodes() : [],
+            'denied' => $granted ? app(AdminPermission::class)->getDeniedGroups() : [],
             'profile' => $user?->makeHidden('permissions'),
-            'max_upload_size' => app(FileService::class)->maxUploadSize()
+            'max_upload_size' => app(FileService::class)->maxUploadSize(),
+            'unit' => $granted ? app(CurrentUnit::class)->id() : null,
+            'unit_required' => $required
         ];
+    }
+
+    /**
+     * @return list<array{id: int, parent_id: ?int, title: ?string}>
+     */
+    public function units(): array {
+        return app(UnitTree::class)->describe(app(CurrentUnit::class)->selectable());
     }
 
     private function captchaDriver(): Driver {

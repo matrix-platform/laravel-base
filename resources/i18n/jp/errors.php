@@ -138,6 +138,14 @@ return [
 
     'undeclared-model' => 'モデルのフィールドが宣言されていません',
 
+    'unit-denied' => 'この単位を使用する権限がありません',
+
+    'unit-depth-exceeded' => 'この単位の下には単位を追加できません',
+
+    'unit-locked' => 'この単位はシステムで管理されているため、削除・変更できません',
+
+    'unit-required' => '先に単位を選択してください',
+
     'unknown-message-channel' => '未登録のメッセージチャンネルです',
 
     'unknown-package' => '未登録のパッケージです',

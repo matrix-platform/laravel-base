@@ -29,6 +29,7 @@ return new class extends Migration {
             $table->integer('data_id');
             $table->jsonb('before')->nullable();
             $table->jsonb('after')->nullable();
+            $table->integer('unit_id')->nullable();
             $table->auditings(false);
         });
     }

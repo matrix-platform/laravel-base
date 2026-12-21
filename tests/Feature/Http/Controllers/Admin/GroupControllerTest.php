@@ -8,8 +8,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use MatrixPlatform\Models\Group;
+use MatrixPlatform\Models\GroupUnit;
 use MatrixPlatform\Models\ManipulationLog;
+use MatrixPlatform\Models\Unit;
 use MatrixPlatform\Models\User;
+use MatrixPlatform\Models\UserUnit;
 use MatrixPlatform\Routing\ActionRoutes;
 use Tests\Factories\GroupFactory;
 use Tests\Factories\UserFactory;
@@ -309,6 +312,27 @@ class GroupControllerTest extends FeatureTestCase {
 
         $response->assertJsonPath('error', 'data-in-use');
         $response->assertJsonPath('count', 1);
+        $this->assertNotNull(Group::query()->find($group->id));
+    }
+
+    public function test_deleting_a_group_removes_its_permissions_in_every_unit(): void {
+        $group = GroupFactory::new()->createOne();
+        $unit = Unit::forceCreate(['title__tw' => 'store', 'title__en' => 'store', 'ranking' => 1]);
+
+        GroupUnit::forceCreate(['group_id' => $group->id, 'unit_id' => $unit->id]);
+
+        $this->send('admin/group/delete', ['id' => $group->id])->assertJsonPath('success', true);
+
+        $this->assertFalse(GroupUnit::query()->where('group_id', $group->id)->exists());
+    }
+
+    public function test_deleting_a_group_assigned_to_an_account_in_a_unit_is_refused(): void {
+        $group = GroupFactory::new()->createOne();
+        $unit = Unit::forceCreate(['title__tw' => 'store', 'title__en' => 'store', 'ranking' => 1]);
+
+        UserUnit::forceCreate(['user_id' => UserFactory::new()->createOne()->id, 'unit_id' => $unit->id, 'group_ids' => [$group->id]]);
+
+        $this->send('admin/group/delete', ['id' => $group->id])->assertJsonPath('error', 'data-in-use');
         $this->assertNotNull(Group::query()->find($group->id));
     }
 

@@ -11,6 +11,7 @@ use MatrixPlatform\Http\Controllers\Admin\DriveController;
 use MatrixPlatform\Http\Controllers\Admin\FileController;
 use MatrixPlatform\Http\Controllers\Admin\GeoLocationController;
 use MatrixPlatform\Http\Controllers\Admin\GroupController;
+use MatrixPlatform\Http\Controllers\Admin\GroupUnitController;
 use MatrixPlatform\Http\Controllers\Admin\I18nController;
 use MatrixPlatform\Http\Controllers\Admin\I18nResourceController;
 use MatrixPlatform\Http\Controllers\Admin\MailLogController;
@@ -28,8 +29,11 @@ use MatrixPlatform\Http\Controllers\Admin\SmsLogController;
 use MatrixPlatform\Http\Controllers\Admin\TelegramLogController;
 use MatrixPlatform\Http\Controllers\Admin\TemplateResourceController;
 use MatrixPlatform\Http\Controllers\Admin\TranslationController;
+use MatrixPlatform\Http\Controllers\Admin\UnitChildrenController;
+use MatrixPlatform\Http\Controllers\Admin\UnitController;
 use MatrixPlatform\Http\Controllers\Admin\UserController;
 use MatrixPlatform\Http\Controllers\Admin\UserTelegramSubscriptionController;
+use MatrixPlatform\Http\Controllers\Admin\UserUnitController;
 use MatrixPlatform\Http\Controllers\CommonController;
 use MatrixPlatform\Http\Controllers\EncryptionController;
 use MatrixPlatform\Http\Controllers\FileController as PublicFileController;
@@ -67,6 +71,7 @@ Route::middleware(['locale-api', 'encrypted-api', 'envelope-api'])->group(functi
                 ActionRoutes::mount('city/{city_id}/area', CityAreaController::class);
                 ActionRoutes::mount('geolocation', GeoLocationController::class);
                 ActionRoutes::mount('group', GroupController::class);
+                ActionRoutes::mount('group/{group_id}/unit', GroupUnitController::class);
                 ActionRoutes::mount('mail-log', MailLogController::class);
                 ActionRoutes::mount('menu', MenuController::class);
                 ActionRoutes::mount('menu/{parent_id}/children', MenuChildrenController::class);
@@ -83,7 +88,10 @@ Route::middleware(['locale-api', 'encrypted-api', 'envelope-api'])->group(functi
                 ActionRoutes::mount('sms-log', SmsLogController::class);
                 ActionRoutes::mount('telegram-log', TelegramLogController::class);
                 ActionRoutes::mount('translation', TranslationController::class);
+                ActionRoutes::mount('unit', UnitController::class);
+                ActionRoutes::mount('unit/{parent_id}/children', UnitChildrenController::class);
                 ActionRoutes::mount('user', UserController::class);
+                ActionRoutes::mount('user/{user_id}/unit', UserUnitController::class);
             });
         });
 

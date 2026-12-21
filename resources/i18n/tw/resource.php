@@ -74,6 +74,12 @@ return [
     'cfg/action-new.severity' => '樣式(default／primary／info／error／success／warning)',
     'cfg/action-new.url' => 'API 路徑',
 
+    'cfg/action-permissions' => '實際權限按鈕',
+    'cfg/action-permissions.icon' => '圖示',
+    'cfg/action-permissions.navigate' => '切換頁面',
+    'cfg/action-permissions.severity' => '樣式(default／primary／info／error／success／warning)',
+    'cfg/action-permissions.url' => 'API 路徑',
+
     'cfg/action-resend' => '重寄按鈕',
     'cfg/action-resend.confirm' => '確認訊息(語系鍵)',
     'cfg/action-resend.icon' => '圖示',

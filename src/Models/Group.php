@@ -2,9 +2,11 @@
 
 namespace MatrixPlatform\Models;
 
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use MatrixPlatform\Attributes\Declared;
 use MatrixPlatform\Models\Casts\PermissionMap;
+use MatrixPlatform\Models\Concerns\GuardedByDelegation;
 use MatrixPlatform\Models\Declarations\GroupDeclaration;
 
 /**
@@ -21,11 +23,20 @@ use MatrixPlatform\Models\Declarations\GroupDeclaration;
 #[Declared(GroupDeclaration::class)]
 class Group extends BaseModel {
 
+    use GuardedByDelegation;
+
     protected $attributes = [
         'permissions' => '{}'
     ];
 
     protected $table = 'base_group';
+
+    /**
+     * @return HasMany<GroupUnit, $this>
+     */
+    public function groupUnits(): HasMany {
+        return $this->hasMany(GroupUnit::class);
+    }
 
     /**
      * @return array<string, string>

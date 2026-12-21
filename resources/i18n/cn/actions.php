@@ -34,6 +34,8 @@ return [
 
     'new' => '新增',
 
+    'permissions' => '实际权限',
+
     'resend' => '重发',
 
     'resend-confirm' => '确定要重新发送这则消息吗？',

@@ -7,24 +7,30 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use MatrixPlatform\Attributes\Action;
+use MatrixPlatform\Http\Controllers\Admin\Concerns\StagesChildren;
 use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\Builders\UserBuilder;
 use MatrixPlatform\Models\PasskeyCredential;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserLogType;
+use MatrixPlatform\Models\UserUnit;
 use MatrixPlatform\Services\Admin\Crud\DeleteService;
 use MatrixPlatform\Services\Admin\Crud\ImportService;
 use MatrixPlatform\Services\Admin\Crud\InsertService;
 use MatrixPlatform\Services\Admin\Crud\ListService;
 use MatrixPlatform\Services\Admin\Crud\Operation;
 use MatrixPlatform\Services\Admin\Crud\UpdateService;
+use MatrixPlatform\Services\Admin\EffectivePermissionService;
 use MatrixPlatform\Services\Admin\MfaService;
 use MatrixPlatform\Services\Admin\Passkey\PasskeyService;
 use MatrixPlatform\Services\Admin\PasswordService;
 use MatrixPlatform\Support\AdminLevel;
 use MatrixPlatform\Support\PermissionTree;
+use MatrixPlatform\Support\UnitDelegation;
 
 class UserController extends CrudController {
+
+    use StagesChildren;
 
     protected string $model = User::class;
 
@@ -50,6 +56,17 @@ class UserController extends CrudController {
 
     public function historyVisible(int $id): bool {
         return $id >= $this->minimumManageableId();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    #[Action('{id}/permissions')]
+    public function permissions(Request $request): array {
+        /** @var User $model */
+        $model = $this->scopedQuery()->findOrFail($this->identifier($request));
+
+        return app(EffectivePermissionService::class)->describe($model, $request->input('unit_id'));
     }
 
     /**
@@ -95,7 +112,8 @@ class UserController extends CrudController {
     protected function onDelete(DeleteService $service): DeleteService {
         return parent::onDelete($service)
             ->guard($this->guardNotSelf(...))
-            ->cascade(['logs']);
+            ->guard($this->guardOutsideReach(...))
+            ->cascade(['logs', 'userUnits']);
     }
 
     protected function onList(ListService $service): ListService {
@@ -105,38 +123,82 @@ class UserController extends CrudController {
                 'edit',
                 new Operation('delete', fn (User $model): bool => !$this->isSelf($model)),
                 new Operation('disable-mfa', fn (User $model): bool => $model->hasMfaEnabled() && !$this->isSelf($model)),
-                new Operation('revoke-passkeys', fn (User $model): bool => (int) $model->getAttribute('passkeys_count') > 0 && !$this->isSelf($model))
+                new Operation('revoke-passkeys', fn (User $model): bool => (int) $model->getAttribute('passkeys_count') > 0 && !$this->isSelf($model)),
+                ...config('matrix.units') === true ? [new Operation('permissions', fn (User $model): bool => AdminLevel::of($model->id) === AdminLevel::Regular)] : []
             ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function staged(): array {
+        return config('matrix.units') === true ? ['units' => 'user/{user_id}/unit'] : [];
+    }
+
+    /**
+     * @return list<string|array<string, mixed>>
+     */
+    protected function updates(): array {
+        $columns = parent::updates();
+
+        if (!app(UnitDelegation::class)->restricted()) {
+            return $columns;
+        }
+
+        return array_map(fn (string|array $column): string|array => in_array($column, ['group_ids', 'permissions'], true) ? "!{$column}" : $column, $columns);
+    }
+
+    protected function validateStaged(string $key, Model $parent): void {
+        $delegation = app(UnitDelegation::class);
+
+        if ($key === 'units' && $delegation->restricted() && !UserUnit::query()->where('user_id', $parent->getKey())->whereIn('unit_id', $delegation->reach())->exists()) {
+            invalid('units', 'required');
+        }
     }
 
     protected function visibility(): ?Closure {
         $minimum = $this->minimumManageableId();
+        $delegation = app(UnitDelegation::class);
+        $reach = $delegation->restricted() ? $delegation->reach() : null;
 
-        if ($minimum <= User::ROOT) {
+        if ($minimum <= User::ROOT && $reach === null) {
             return null;
         }
 
-        return function (Builder $query) use ($minimum): void {
-            $query->where($query->getModel()->getQualifiedKeyName(), '>=', $minimum);
+        return function (Builder $query) use ($minimum, $reach): void {
+            $key = $query->getModel()->getQualifiedKeyName();
+
+            $query->where($key, '>=', $minimum);
+
+            if ($reach !== null) {
+                $query->where($key, '!=', actor()->requireUser()->id)->whereIn($key, UserUnit::query()->select('user_id')->whereIn('unit_id', $reach));
+            }
         };
     }
 
     protected function writing(InsertService|UpdateService|ImportService $service): InsertService|UpdateService|ImportService {
         return parent::writing($service)
             ->guard(app(PermissionTree::class)->filter())
-            ->guard($this->guardGroups(...));
+            ->guard(fn (User $model) => $model->guardGroups())
+            ->guard($this->guardAssigned(...));
     }
 
-    private function guardGroups(User $model): void {
-        $ids = BaseBuilder::keys($model->getAttribute('group_ids'));
-
-        if ($ids === null || !$model->assignGroups($ids)) {
-            invalid('group_ids', 'in');
+    private function guardAssigned(User $model): void {
+        if (!$model->exists && app(UnitDelegation::class)->restricted() && !request()->has('units')) {
+            invalid('units', 'required');
         }
     }
 
     private function guardNotSelf(Model $model): void {
         if ($this->isSelf($model)) {
+            error('permission-denied', 403);
+        }
+    }
+
+    private function guardOutsideReach(User $model): void {
+        $delegation = app(UnitDelegation::class);
+
+        if ($delegation->restricted() && UserUnit::query()->where('user_id', $model->id)->whereNotIn('unit_id', $delegation->reach())->exists()) {
             error('permission-denied', 403);
         }
     }

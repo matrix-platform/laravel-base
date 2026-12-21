@@ -138,6 +138,14 @@ return [
 
     'undeclared-model' => 'Model 未声明字段',
 
+    'unit-denied' => '无权使用此单位',
+
+    'unit-depth-exceeded' => '此单位底下不能再新增单位',
+
+    'unit-locked' => '此单位由系统管理，不可删除或修改',
+
+    'unit-required' => '请先选择单位',
+
     'unknown-message-channel' => '消息通道未注册',
 
     'unknown-package' => '包未注册',

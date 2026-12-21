@@ -6,10 +6,11 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use MatrixPlatform\Attributes\Declared;
-use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\Builders\UserBuilder;
 use MatrixPlatform\Models\Casts\PermissionMap;
+use MatrixPlatform\Models\Concerns\AssignsGroups;
 use MatrixPlatform\Models\Declarations\UserDeclaration;
+use MatrixPlatform\Support\PermissionSources;
 
 /**
  * @property int $id
@@ -33,6 +34,8 @@ use MatrixPlatform\Models\Declarations\UserDeclaration;
  */
 #[Declared(UserDeclaration::class)]
 class User extends BaseModel {
+
+    use AssignsGroups;
 
     const ROOT = 1;
 
@@ -64,46 +67,61 @@ class User extends BaseModel {
 
     protected array $untraceable = ['password', 'secret'];
 
-    /**
-     * @param list<int> $ids
-     */
-    public function assignGroups(array $ids): bool {
-        $existing = $this->groupQuery($ids)
-            ->pluck('id')
-            ->all();
-
-        if (array_diff($ids, $existing, $this->getOriginal('group_ids') ?: []) !== []) {
-            return false;
-        }
-
-        $this->setAttribute('group_ids', $existing);
-
-        return true;
-    }
-
     public function createToken(): string {
         return AuthToken::issue(IdentityType::User, $this->id);
     }
 
     /**
+     * @return list<int>
+     */
+    public function groupIds(?int $unit = null): array {
+        if (config('matrix.units') !== true) {
+            return $this->group_ids ?: [];
+        }
+
+        $ids = $this->group_ids ?: [];
+
+        if ($unit !== null) {
+            foreach (app(PermissionSources::class)->of($this, $unit) as $source) {
+                if ($source['kind'] === 'group' && $source['group'] !== null) {
+                    $ids[] = $source['group']->id;
+                }
+            }
+        } else {
+            foreach ($this->userUnits()->get(['group_ids']) as $assignment) {
+                array_push($ids, ...$assignment->group_ids ?: []);
+            }
+        }
+
+        $ids = array_values(array_unique($ids));
+
+        sort($ids);
+
+        return $ids;
+    }
+
+    /**
      * @return Collection<int, Group>
      */
-    public function groups(): Collection {
-        $ids = $this->groupIds();
+    public function groups(?int $unit = null): Collection {
+        $ids = $this->groupIds($unit);
 
         if ($ids === []) {
             return new Collection();
         }
 
-        return $this->groupQuery($ids)->get();
+        return Group::query()
+            ->whereKey($ids)
+            ->orderBy('id')
+            ->get();
     }
 
     public function hasMfaEnabled(): bool {
         return $this->confirmed_time !== null;
     }
 
-    public function inGroup(int $id): bool {
-        return in_array($id, $this->groupIds(), true);
+    public function inGroup(int $id, ?int $unit = null): bool {
+        return in_array($id, $this->groupIds($unit), true);
     }
 
     /**
@@ -122,6 +140,13 @@ class User extends BaseModel {
 
     public function newEloquentBuilder($query): UserBuilder {
         return new UserBuilder($query);
+    }
+
+    /**
+     * @return HasMany<UserUnit, $this>
+     */
+    public function userUnits(): HasMany {
+        return $this->hasMany(UserUnit::class);
     }
 
     /**
@@ -151,23 +176,6 @@ class User extends BaseModel {
             'permissions' => PermissionMap::class,
             'secret' => 'encrypted'
         ];
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function groupIds(): array {
-        return $this->group_ids ?: [];
-    }
-
-    /**
-     * @param list<int> $ids
-     * @return BaseBuilder<Group>
-     */
-    private function groupQuery(array $ids): BaseBuilder {
-        return Group::query()
-            ->whereKey($ids)
-            ->orderBy('id');
     }
 
 }

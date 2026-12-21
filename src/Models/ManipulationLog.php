@@ -8,6 +8,7 @@ use MatrixPlatform\Attributes\Declared;
 use MatrixPlatform\Models\Declarations\ManipulationLogDeclaration;
 use MatrixPlatform\Models\Generators\CreatorAddress;
 use MatrixPlatform\Models\Generators\CreatorEndpoint;
+use MatrixPlatform\Models\Generators\CreatorUnit;
 
 /**
  * @property int $id
@@ -20,6 +21,7 @@ use MatrixPlatform\Models\Generators\CreatorEndpoint;
  * @property-write array<string, mixed>|object|null $before
  * @property-read ?array<string, mixed> $after
  * @property-write array<string, mixed>|object|null $after
+ * @property ?int $unit_id
  * @property ?int $creator_id
  * @property Carbon $create_time
  */
@@ -39,7 +41,8 @@ class ManipulationLog extends BaseModel {
 
     protected array $generators = [
         'endpoint' => CreatorEndpoint::class,
-        'ip' => CreatorAddress::class
+        'ip' => CreatorAddress::class,
+        'unit_id' => CreatorUnit::class
     ];
 
     protected $table = 'base_manipulation_log';

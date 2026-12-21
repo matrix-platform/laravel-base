@@ -34,6 +34,7 @@ use MatrixPlatform\Messaging\Channels;
 use MatrixPlatform\Models\Generators\ConsoleRequest;
 use MatrixPlatform\Support\Actor;
 use MatrixPlatform\Support\AdminPermission;
+use MatrixPlatform\Support\CurrentUnit;
 use MatrixPlatform\Support\Menus;
 use MatrixPlatform\Support\MetadataRegistry;
 use MatrixPlatform\Support\PackageRegistry;
@@ -42,6 +43,8 @@ use MatrixPlatform\Support\Resources;
 use MatrixPlatform\Support\RollbackCallbacks;
 use MatrixPlatform\Support\SharedModels;
 use MatrixPlatform\Support\StagedContext;
+use MatrixPlatform\Support\UnitDelegation;
+use MatrixPlatform\Support\UnitTree;
 use MatrixPlatform\Support\Variants;
 
 class BaseServiceProvider extends ServiceProvider {
@@ -104,11 +107,14 @@ class BaseServiceProvider extends ServiceProvider {
         $this->app->bind(Blueprint::class, fn (Application $app, array $parameters) => new BaseBlueprint(...$parameters));
 
         $this->app->scoped(Actor::class);
-        $this->app->scoped(AdminPermission::class, fn () => new AdminPermission(actor()->requireUser(), app(Menus::class)));
+        $this->app->scoped(AdminPermission::class, fn () => new AdminPermission(actor()->requireUser(), app(Menus::class), app(CurrentUnit::class)->id()));
+        $this->app->scoped(CurrentUnit::class);
         $this->app->scoped(PermissionTree::class);
         $this->app->scoped(Resources::class);
         $this->app->scoped(RollbackCallbacks::class);
         $this->app->scoped(StagedContext::class);
+        $this->app->scoped(UnitDelegation::class);
+        $this->app->scoped(UnitTree::class);
         $this->app->scoped(Variants::class);
         $this->app->singleton(Channels::class);
         $this->app->singleton(Menus::class);

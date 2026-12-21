@@ -267,6 +267,17 @@ return [
     'passwordHide' => '隐藏密码',
     'passwordShow' => '显示密码',
 
+    'permission-view.action' => '动作',
+    'permission-view.all' => '这个账号是管理员，不受权限限制。',
+    'permission-view.empty' => '这个账号在此单位没有任何权限。',
+    'permission-view.everywhere' => '所有单位',
+    'permission-view.menu' => '菜单',
+    'permission-view.source' => '来源',
+    'permission-view.source-group' => '群组「{group}」，指派在{unit}',
+    'permission-view.source-group-unit' => '群组「{group}」在{unit}多加的权限',
+    'permission-view.source-user' => '账号直接授权，{unit}',
+    'permission-view.unit' => '单位',
+
     'popconfirmCancel' => '取消',
     'popconfirmConfirm' => '确定',
 
@@ -325,6 +336,9 @@ return [
     'translation.submit' => '翻译',
     'translation.target' => '目标语言',
     'translation.unavailable' => '尚未设置翻译服务',
+
+    'unit.subtitle' => '请选择要使用的单位',
+    'unit.title' => '选择单位',
 
     'validation.after-or-equal' => '日期不可早于指定的日期',
     'validation.alpha-num' => '只能输入英文字母与数字',

@@ -138,6 +138,14 @@ return [
 
     'undeclared-model' => 'Model 未宣告欄位',
 
+    'unit-denied' => '無權使用此單位',
+
+    'unit-depth-exceeded' => '此單位底下不能再新增單位',
+
+    'unit-locked' => '此單位由系統管理，不可刪除或修改',
+
+    'unit-required' => '請先選擇單位',
+
     'unknown-message-channel' => '訊息管道未註冊',
 
     'unknown-package' => '套件未註冊',

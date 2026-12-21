@@ -74,6 +74,12 @@ return [
     'cfg/action-new.severity' => 'Style (default / primary / info / error / success / warning)',
     'cfg/action-new.url' => 'API path',
 
+    'cfg/action-permissions' => 'Effective permissions button',
+    'cfg/action-permissions.icon' => 'Icon',
+    'cfg/action-permissions.navigate' => 'Navigate to a page',
+    'cfg/action-permissions.severity' => 'Style (default / primary / info / error / success / warning)',
+    'cfg/action-permissions.url' => 'API path',
+
     'cfg/action-resend' => 'Resend button',
     'cfg/action-resend.confirm' => 'Confirmation message (translation key)',
     'cfg/action-resend.icon' => 'Icon',

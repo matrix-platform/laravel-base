@@ -267,6 +267,17 @@ return [
     'passwordHide' => 'パスワードを非表示',
     'passwordShow' => 'パスワードを表示',
 
+    'permission-view.action' => '操作',
+    'permission-view.all' => 'このアカウントは管理者のため、権限の制限を受けません。',
+    'permission-view.empty' => 'このアカウントはこの単位で権限を持っていません。',
+    'permission-view.everywhere' => 'すべての単位',
+    'permission-view.menu' => 'メニュー',
+    'permission-view.source' => '付与元',
+    'permission-view.source-group' => 'グループ「{group}」（{unit}で割り当て）',
+    'permission-view.source-group-unit' => 'グループ「{group}」の{unit}での追加権限',
+    'permission-view.source-user' => 'アカウントへの直接付与（{unit}）',
+    'permission-view.unit' => '単位',
+
     'popconfirmCancel' => 'キャンセル',
     'popconfirmConfirm' => '確定',
 
@@ -325,6 +336,9 @@ return [
     'translation.submit' => '翻訳',
     'translation.target' => '翻訳先の言語',
     'translation.unavailable' => '翻訳サービスが設定されていません',
+
+    'unit.subtitle' => '使用する単位を選択してください',
+    'unit.title' => '単位の選択',
 
     'validation.after-or-equal' => '指定された日付より前の日付は指定できません',
     'validation.alpha-num' => '英字と数字のみ入力できます',

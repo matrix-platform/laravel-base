@@ -34,6 +34,8 @@ return [
 
     'new' => 'Create',
 
+    'permissions' => 'Effective Permissions',
+
     'resend' => 'Resend',
 
     'resend-confirm' => 'Are you sure you want to resend this message?',

@@ -138,7 +138,7 @@ class AuthController extends BaseController {
     }
 
     /**
-     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int}
+     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int, unit: ?int, unit_required: bool}
      */
     #[Action(scope: 'user-aware')]
     public function profile(): array {
@@ -153,6 +153,14 @@ class AuthController extends BaseController {
         $user = $this->confirmedUser($request);
 
         return $this->mfa->setup($user);
+    }
+
+    /**
+     * @return list<array{id: int, parent_id: ?int, title: ?string}>
+     */
+    #[Action]
+    public function units(): array {
+        return $this->service->units();
     }
 
     /**

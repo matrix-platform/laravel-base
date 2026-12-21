@@ -85,6 +85,8 @@ return [
 
     'translation-provider' => 'google-translate',
 
+    'units' => false,
+
     'variants' => [],
 
     'vendor-api-encryption' => true,

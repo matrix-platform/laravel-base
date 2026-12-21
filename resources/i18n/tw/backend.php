@@ -267,6 +267,17 @@ return [
     'passwordHide' => '隱藏密碼',
     'passwordShow' => '顯示密碼',
 
+    'permission-view.action' => '動作',
+    'permission-view.all' => '這個帳號是管理員，不受權限限制。',
+    'permission-view.empty' => '這個帳號在此單位沒有任何權限。',
+    'permission-view.everywhere' => '所有單位',
+    'permission-view.menu' => '選單',
+    'permission-view.source' => '來源',
+    'permission-view.source-group' => '群組「{group}」，指派在{unit}',
+    'permission-view.source-group-unit' => '群組「{group}」在{unit}多加的權限',
+    'permission-view.source-user' => '帳號直接授權，{unit}',
+    'permission-view.unit' => '單位',
+
     'popconfirmCancel' => '取消',
     'popconfirmConfirm' => '確定',
 
@@ -325,6 +336,9 @@ return [
     'translation.submit' => '翻譯',
     'translation.target' => '目標語系',
     'translation.unavailable' => '尚未設定翻譯服務',
+
+    'unit.subtitle' => '請選擇要使用的單位',
+    'unit.title' => '選擇單位',
 
     'validation.after-or-equal' => '日期不可早於指定的日期',
     'validation.alpha-num' => '只能輸入英文字母與數字',

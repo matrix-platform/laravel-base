@@ -138,6 +138,14 @@ return [
 
     'undeclared-model' => 'Model has no declaration',
 
+    'unit-denied' => 'You are not allowed to use this unit',
+
+    'unit-depth-exceeded' => 'No units can be added under this unit',
+
+    'unit-locked' => 'This unit is managed by the system and cannot be deleted or changed',
+
+    'unit-required' => 'Select a unit first',
+
     'unknown-message-channel' => 'Unknown message channel',
 
     'unknown-package' => 'Package is not registered',

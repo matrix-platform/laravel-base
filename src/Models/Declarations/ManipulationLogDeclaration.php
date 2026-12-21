@@ -22,7 +22,8 @@ class ManipulationLogDeclaration implements Declares {
                 'data_type' => Definition::text(),
                 'data_id' => Definition::integer(),
                 'before' => Definition::json(),
-                'after' => Definition::json()
+                'after' => Definition::json(),
+                'unit_id' => Definition::integer()
             ],
             Definitions::auditings(false)
         );

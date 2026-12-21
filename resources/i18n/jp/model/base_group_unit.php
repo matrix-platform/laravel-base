@@ -1,0 +1,9 @@
+<?php //>
+
+return [
+
+    'unit_id' => '組織単位',
+
+    'permissions' => '権限',
+
+];

@@ -267,6 +267,17 @@ return [
     'passwordHide' => 'Hide Password',
     'passwordShow' => 'Show Password',
 
+    'permission-view.action' => 'Action',
+    'permission-view.all' => 'This account is an administrator and is not limited by permissions.',
+    'permission-view.empty' => 'This account has no permissions in this unit.',
+    'permission-view.everywhere' => 'all units',
+    'permission-view.menu' => 'Menu',
+    'permission-view.source' => 'Source',
+    'permission-view.source-group' => 'Group "{group}", assigned in {unit}',
+    'permission-view.source-group-unit' => 'Extra permissions of group "{group}" in {unit}',
+    'permission-view.source-user' => 'Granted to the account directly, {unit}',
+    'permission-view.unit' => 'Unit',
+
     'popconfirmCancel' => 'Cancel',
     'popconfirmConfirm' => 'Confirm',
 
@@ -325,6 +336,9 @@ return [
     'translation.submit' => 'Translate',
     'translation.target' => 'Target Language',
     'translation.unavailable' => 'No translation provider configured',
+
+    'unit.subtitle' => 'Choose the unit to work in',
+    'unit.title' => 'Select a Unit',
 
     'validation.after-or-equal' => 'The date cannot be earlier than the allowed date',
     'validation.alpha-num' => 'Only letters and numbers are allowed',

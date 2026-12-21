@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Foundation\Application;
 use Illuminate\Routing\Route as RouteInstance;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -23,6 +24,15 @@ class ReadmeTest extends FeatureTestCase {
         '## 給前端',
         '## 已知限制與取捨'
     ];
+
+    /**
+     * @param Application $app
+     */
+    protected function defineEnvironment($app): void {
+        parent::defineEnvironment($app);
+
+        $app['config']->set('matrix.units', true);
+    }
 
     /**
      * @return list<string>

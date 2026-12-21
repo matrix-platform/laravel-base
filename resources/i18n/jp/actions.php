@@ -34,6 +34,8 @@ return [
 
     'new' => '新規作成',
 
+    'permissions' => '実効権限',
+
     'resend' => '再送信',
 
     'resend-confirm' => 'このメッセージを再送信してもよろしいですか？',

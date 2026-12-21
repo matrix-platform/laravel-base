@@ -74,6 +74,12 @@ return [
     'cfg/action-new.severity' => 'スタイル(default／primary／info／error／success／warning)',
     'cfg/action-new.url' => 'APIパス',
 
+    'cfg/action-permissions' => '実効権限ボタン',
+    'cfg/action-permissions.icon' => 'アイコン',
+    'cfg/action-permissions.navigate' => 'ページ遷移',
+    'cfg/action-permissions.severity' => 'スタイル(default／primary／info／error／success／warning)',
+    'cfg/action-permissions.url' => 'APIパス',
+
     'cfg/action-resend' => '再送信ボタン',
     'cfg/action-resend.confirm' => '確認メッセージ(翻訳キー)',
     'cfg/action-resend.icon' => 'アイコン',

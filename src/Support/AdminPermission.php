@@ -24,7 +24,7 @@ class AdminPermission {
      */
     private ?array $shut = null;
 
-    public function __construct(private User $user, private Menus $menus) {
+    public function __construct(private User $user, private Menus $menus, private ?int $unit = null) {
         $this->level = AdminLevel::of($user->id);
     }
 
@@ -99,13 +99,7 @@ class AdminPermission {
      * @return array<string, mixed>
      */
     private function collect(): array {
-        $permissions = [];
-
-        foreach ($this->user->groups() as $group) {
-            $permissions = array_replace_recursive($permissions, $group->permissions);
-        }
-
-        return array_replace_recursive($permissions, $this->user->permissions);
+        return array_replace_recursive([], ...array_column(app(PermissionSources::class)->of($this->user, $this->unit), 'permissions'));
     }
 
     private function denied(?string $path, ?string $tag): bool {

@@ -175,6 +175,8 @@ return [
 
     'translation-provider' => 'google-translate',
 
+    'units' => false,
+
     'variants' => [],
 
     'vendor-api-encryption' => true,
@@ -342,7 +344,7 @@ token 兩種帶法:`Authorization: Bearer {token}`,或登入時自動下的 `mat
 2. **`group => true` 的節點是授權單位**,它**直接**子節點的 `tag` 匯總成可以授予的動作。帶 `tag` 的非 group 節點,`parent` 必須是 group;掛在另一個非 group 節點底下(例如 `widget/{id}/update` 的 parent 寫成 `widget/{id}`)會在讀選單時丟 `LogicException`——那種形狀在權限樹上勾得到、執行時卻永遠打不開。
 3. **每一個端點都必須有對應的節點。漏一個,那個端點對所有人打不到 —— 包含 ROOT。** 掛在 `permission-api` 群組裡的 `ActionRoutes::mount()` / `scan()` 只註冊選單有節點的 action,沒節點的路由根本不存在,回 404 `endpoint-not-found`;自己用 `Route::post()` 掛在群組裡的路由照常註冊,沒節點則由 `permission-api` 擋成 403。選單一律只來自檔案(不讀 `base_resource_override`,讀選單不碰資料庫),路由在開機時就依當下的 `admin-menus` 定案。
 
-權限值存在 `base_user.permissions` 與 `base_group.permissions` 兩個 jsonb 欄位,形狀是 `{"widget": {"query": true}}`。一個帳號可以屬於多個群組(`base_user.group_ids`,群組 id 的 jsonb 陣列),生效的權限是所有群組權限的聯集,再疊上帳號自己的 `permissions`。
+權限值存在 `base_user.permissions` 與 `base_group.permissions` 兩個 jsonb 欄位,形狀是 `{"widget": {"query": true}}`。一個帳號可以屬於多個群組(`base_user.group_ids`,群組 id 的 jsonb 陣列),生效的權限是所有群組權限的聯集,再疊上帳號自己的 `permissions`。開啟 `matrix.units` 時另外依目前單位加上:帳號在該單位與它上層單位被指派的群組(`base_user_unit.group_ids`)、這些群組在該單位與上層單位多加的權限(`base_group_unit`),以及帳號在該單位與上層單位的直接授權(`base_user_unit.permissions`);單位的部分只能增加權限。
 
 **等級寫在主鍵裡:**
 
@@ -520,12 +522,13 @@ translatable 的子欄位就是一個 `translatable: true` 的普通 column,前�
 
 要讓 `new` 開在某個 type 上(例如讓使用者先選型別再進表單),把它當 body 送給 `new` 即可:`POST admin/block/new` 帶 `{"type": "banner"}`。引擎會依它展開子欄位,並把**已宣告且可寫**的輸入值反映回回應的 `data`,表單一開就是填好的。呼叫端亂塞的鍵不會被回吐。
 
-**套件自己宣告了四個 group,而且都沒有出貨任何 `Variant`。** 沒有在 `config('matrix.variants')` 接上以前,那個 `data` 欄位在後台一個 column 都不會出現,`api/common/*` 則把儲存值原樣吐出來(沒存過是 `{}`)。`block-data` 與 `block-item-data` 的 type 本來就存在資料上,所以套件內建了 `driver`(`BlockTypeResolver`、`BlockItemTypeResolver`),只要註冊 `{type} => Variant 類別`;`page-data` 與 `menu-data` 則必須自己寫 `driver`。
+**套件自己宣告了五個 group,而且都沒有出貨任何 `Variant`。** 沒有在 `config('matrix.variants')` 接上以前,那個 `data` 欄位在後台一個 column 都不會出現,`api/common/*` 則把儲存值原樣吐出來(沒存過是 `{}`)。`block-data` 與 `block-item-data` 的 type 本來就存在資料上,所以套件內建了 `driver`(`BlockTypeResolver`、`BlockItemTypeResolver`),只要註冊 `{type} => Variant 類別`;`page-data`、`menu-data` 與 `unit-data` 則必須自己寫 `driver`。
 
 | group | 欄位 | `resolve()` 能依據什麼 |
 |---|---|---|
 | `page-data` | `base_page.data` | 頁面**沒有** `type` 欄位。通常回傳固定字串(全站共用一組欄位),或依 `path` 分流 |
 | `menu-data` | `base_menu.data` | 選單**沒有** `type` 欄位。依資料判斷,例如 `parent_id` 是否為 null(頂層與子層用不同欄位) |
+| `unit-data` | `base_unit.data` | 單位**沒有** `type` 欄位。依資料判斷,例如宿主在 `data` 記下它對應的公司或門市 |
 | `block-data` | `base_block.data` | 內建 `BlockTypeResolver`:直接讀 `type` 欄位;`new` 時讀 body 的 `type` |
 | `block-item-data` | `base_block_item.data` | 內建 `BlockItemTypeResolver`:查父區塊的 `type`,但對到**另一組** `Variant`,不是父區塊那一組。要自訂 `driver` 時,回傳值必須等於(父)區塊的 `type`——驗證、列表與 `api/common/*` 一律直接用 `type` 取 `Variant`,回傳別的值會讓後台表單和它們對不上 |
 
@@ -570,7 +573,7 @@ public function resolve(?Model $model, mixed $input): ?string {
 
 子欄位標題分別放 `resources/i18n/{locale}/model/page-data.php` 與 `model/menu-data.php`。
 
-**選單項目可以鎖定。** `menu-data` 的 variant 實作下列標記介面(都沒有方法)時,`Menu` 的 model 事件會擋下後台對該項目的操作,回 `menu-locked`(`Leaf` 回 `menu-depth-exceeded`)。`Leaf` 用來限制層數:把最後一層的 variant 標成 `Leaf`,那一層就不能再往下新增。擋在 model 事件,所以 `{id}/update`、`delete`、`{id}/copy`、`arrange/save`、`schedule/toggle` 都涵蓋:
+**選單項目與單位可以鎖定。** `menu-data`(或 `unit-data`)的 variant 實作下列標記介面(都沒有方法)時,`Menu`(或 `Unit`)的 model 事件會擋下後台對該項目的操作,回 `menu-locked`(`Leaf` 回 `menu-depth-exceeded`);單位回 `unit-locked`、`unit-depth-exceeded`。兩者共用 `TreeLocks`,`MenuLocks`、`UnitLocks` 只指定 group、model 與錯誤代碼前綴。`Leaf` 用來限制層數:把最後一層的 variant 標成 `Leaf`,那一層就不能再往下新增。擋在 model 事件,所以 `{id}/update`、`delete`、`{id}/copy`、`arrange/save`、`schedule/toggle` 都涵蓋:
 
 | 介面 | 擋下 | 仍可以 |
 |---|---|---|
@@ -578,9 +581,9 @@ public function resolve(?Model $model, mixed $input): ?string {
 | `Locked` | 刪除 | 其他操作 |
 | `Synced`(繼承 `Leaf`、`Locked`) | 刪除、新增(含複製出來的複本)、修改 `ranking` 與稽核欄位以外的任何欄位(含上下架時間)、在它底下新增子項目 | 排序(`arrange/save` 只改順序) |
 
-`MenuChildrenController` 另外處理畫面:`Synced` 項目的編輯頁所有欄位唯讀(複合欄位的子欄位跟著唯讀)、不出現儲存按鈕;`Leaf`(含 `Synced`)項目在清單上不列子項目數(不能點進下一層);`Locked`(含 `Synced`)項目的那一列沒有刪除按鈕;`arrange` 回傳的列與清單的列(清單只在有上下架欄位時)多一個 `fixed`(`true` = 只能排序、不能改上下架,前端的啟用開關停用),其餘列為 `false`。其他 controller 要同樣的效果,在 `onArrange` / `onList` 對 `ArrangeService` / `ListService` 呼叫 `fixed(fn (Model $row): bool => …)`。
+`MenuChildrenController`、`UnitChildrenController`(共用 `TreeController`)另外處理畫面:`Synced` 項目的編輯頁所有欄位唯讀(複合欄位的子欄位跟著唯讀)、不出現儲存按鈕;`Leaf`(含 `Synced`)項目在清單上不列子項目數(不能點進下一層);`Locked`(含 `Synced`)項目的那一列沒有刪除按鈕;`arrange` 回傳的列與清單的列(清單只在有上下架欄位時)多一個 `fixed`(`true` = 只能排序、不能改上下架,前端的啟用開關停用),其餘列為 `false`。其他 controller 要同樣的效果,在 `onArrange` / `onList` 對 `ArrangeService` / `ListService` 呼叫 `fixed(fn (Model $row): bool => …)`。
 
-資料由系統同步時(例如依其他資料表自動建立、更新、刪除選單項目),把寫入包在 `MenuLocks::release()` 裡就不受上述限制:
+資料由系統同步時(例如依其他資料表自動建立、更新、刪除選單項目),把寫入包在 `MenuLocks::release()`(單位用 `UnitLocks::release()`)裡就不受上述限制;兩者各自計算,包在 `MenuLocks::release()` 裡不會放行單位:
 
 ```php
 MenuLocks::release(function () use ($menu): void {
@@ -1108,7 +1111,8 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/auth/passkey/options` | 匿名（有節流） |
 | POST | `admin/auth/passkey/login` | 匿名（有節流） |
 | POST | `admin/auth/passwd` | 登入 |
-| POST | `admin/auth/profile` | 匿名可呼叫,有登入時帶身分(未登入回 `nodes: []`、`denied: []`、`profile: null`)。`denied` 是帳號無權限的 group 節點路徑(含沒有 `ranking`、不進選單的頁籤節點),前端用來隱藏頁籤;不在清單內視為可用 |
+| POST | `admin/auth/profile` | 匿名可呼叫,有登入時帶身分(未登入回 `nodes: []`、`denied: []`、`profile: null`)。`denied` 是帳號無權限的 group 節點路徑(含沒有 `ranking`、不進選單的頁籤節點),前端用來隱藏頁籤;不在清單內視為可用。`unit` 是目前單位的 id,`unit_required` 為 `true` 時表示要先選單位(此時 `nodes`、`denied` 都是空的),見[目前單位](#目前單位) |
+| POST | `admin/auth/units` | 登入。可選擇的單位,依樹的順序排列,每筆 `{id, parent_id, title}`;上層單位不能選擇時,`parent_id` 仍是它真正的上層。`matrix.units` 關閉時回 `[]` |
 | POST | `admin/i18n/get` | **匿名** |
 | POST | `admin/file/upload` | 登入 |
 | POST | `admin/file/update` | 登入 |
@@ -1195,6 +1199,15 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/user/{id}/update` | 授權 |
 | POST | `admin/user/{id}/disable-mfa` | 授權 |
 | POST | `admin/user/{id}/revoke-passkeys` | 授權 |
+| POST | `admin/user/{id}/permissions` | 授權(`matrix.units` 開啟時才有)。帳號在某個單位的實際權限:body 帶 `unit_id`(省略時用第一個啟用中的單位),回 `{ username, all, unit, units, rows }`。`all` 為 `true` 表示 ROOT 或 Admin,不受權限限制,`rows` 為空;`rows` 每筆是 `{ path, title, action, sources }`,只列權限樹裡有的授權,`sources` 列出每個給出這項權限的來源 `{ kind, group, unit }`(`kind` 為 `group`:群組被指派在 `unit`,`null` 是不分單位;`group-unit`:群組在 `unit` 多加的權限;`user` / `user-unit`:帳號直接授權)。帳號清單的列動作 `permissions` 只出現在一般帳號 |
+| POST | `admin/user/staged/{key}` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/staged/{key}/validate` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/{id}/staged/{key}` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/{id}/staged/{key}/validate` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/{user_id}/unit` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/{user_id}/unit/insert` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/{user_id}/unit/{id}/update` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/user/{user_id}/unit/delete` | 授權(`matrix.units` 開啟時才有) |
 | POST | `admin/user/delete` | 授權 |
 | POST | `admin/user/preference/get` | 登入 |
 | POST | `admin/user/preference/save` | 登入 |
@@ -1213,6 +1226,30 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/group/{id}` | 授權 |
 | POST | `admin/group/{id}/update` | 授權 |
 | POST | `admin/group/delete` | 授權 |
+| POST | `admin/group/staged/{key}` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/staged/{key}/validate` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/{id}/staged/{key}` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/{id}/staged/{key}/validate` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/{group_id}/unit` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/{group_id}/unit/insert` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/{group_id}/unit/{id}/update` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/group/{group_id}/unit/delete` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/new` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/insert` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{id}` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{id}/update` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/delete` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/arrange` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/arrange/save` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/new` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/insert` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/{id}` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/{id}/update` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/delete` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/arrange` | 授權(`matrix.units` 開啟時才有) |
+| POST | `admin/unit/{parent_id}/children/arrange/save` | 授權(`matrix.units` 開啟時才有) |
 | POST | `admin/resource/cfg` | 授權 |
 | POST | `admin/resource/cfg/{id}` | 授權 |
 | POST | `admin/resource/cfg/{id}/update` | 授權 |
@@ -1308,6 +1345,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `matrix.thumbnail-quality` | `80` | 縮圖 webp 編碼品質(0-100) |
 | `matrix.thumbnail-sizes` | `['icon' => 64, 'thumb' => 256]` | 可用的縮圖 `size` 參數與對應寬度(px),`?size=` 帶不在此清單內的值一律回原始檔案 |
 | `matrix.translation-provider` | `'google-translate'` | 內容翻譯要用哪個 driver,對應 `resources/cfg/{值}.php`。出貨兩個:`google-translate`(Google Cloud Translation,帶 `format=html`)、`gemini-translate`(Gemini `generateContent`,靠 prompt 要求保留標籤,見[已知限制與取捨](#安全))。該 bundle 的 `api-key` 空白時視為未設定:不送出請求,`admin/translation` 回 `available: false` |
+| `matrix.units` | `false` | 是否使用組織單位。開啟時自動載入 `unit` 選單 bundle(加在 `admin-menus` 最後,可被前面的 bundle 覆蓋),後台多出「權限管理 → 單位」與它的下層單位頁(`admin/unit`、`admin/unit/{parent_id}/children`);關閉時這些路由與選單都不存在。單位是 `base_unit` 的樹,`parent_id` 為 `null` 的是根,可以有多個根;有下層單位的單位不能刪除 |
 | `matrix.variants` | `[]` | `Definition::composite()` 的接線:`{group} => ['driver' => TypeResolver 類別, {type} => Variant 類別, …]`。**刻意放 config 不放 cfg** —— 它指的是要實例化的類別,而 cfg bundle 一旦進了 `matrix.resource-cfg` 白名單就能從資源後台改 |
 | `matrix.vendor-api-encryption` | `true` | `vendor` 前綴要不要傳輸加密 |
 | `matrix.vendor-api-prefix` | `'vendor'` | 廠商路由前綴 |
@@ -1501,6 +1539,10 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `translation-request-failed` | 翻譯請求失敗 |
 | `undeclared-action` | Action 未宣告 |
 | `undeclared-model` | Model 未宣告欄位 |
+| `unit-denied` | 無權使用此單位(403):`Matrix-Unit` 不是可選擇的單位 |
+| `unit-depth-exceeded` | 此單位底下不能再新增單位 |
+| `unit-locked` | 此單位由系統管理，不可刪除或修改 |
+| `unit-required` | 請先選擇單位(400):可選擇的單位不只一個,但請求沒帶 `Matrix-Unit` |
 | `unknown-message-channel` | 訊息管道未註冊 |
 | `unknown-package` | 套件未註冊 |
 | `unsupported-disk-driver` | `matrix.geolocation-disk` 的 driver 不是 local |
@@ -1517,8 +1559,9 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `base_encryption_key` | API 傳輸加密的金鑰圈(EC P-256;私鑰以 `APP_KEY` 加密存放),`expire_time` 是輪替後的寬限期終點 |
 | `base_file` | 上傳檔案(含去重雜湊與媒體資訊) |
 | `base_group` | 後台群組 |
+| `base_group_unit` | 群組在某個單位多加的權限(`permissions`),在該單位與它底下的單位有效,只能增加不能減少。刪除群組或單位時一起刪除。`matrix.units` 開啟時,群組表單多一個暫存子清單 `units`(子資源 `group/{group_id}/unit`),同一個單位只能列一次 |
 | `base_mail_log` | 郵件佇列與寄送結果 |
-| `base_manipulation_log` | 稽核軌跡(誰改了哪一列的哪個欄位;model 不能修改或刪除既有列)。`endpoint` 記寫入當下的請求路徑(不含前導 `/`,例如 `admin/order/5/update`);console 指令與 queue worker 記 `null`,但在 HTTP 請求裡以 `sync` queue 執行的 job 記的是那個請求的路徑。沒有獨立的「來源」欄位,要分後台／前台／排程就依前綴與操作者身分自己推 |
+| `base_manipulation_log` | 稽核軌跡(誰改了哪一列的哪個欄位;model 不能修改或刪除既有列)。`endpoint` 記寫入當下的請求路徑(不含前導 `/`,例如 `admin/order/5/update`);console 指令與 queue worker 記 `null`,但在 HTTP 請求裡以 `sync` queue 執行的 job 記的是那個請求的路徑。沒有獨立的「來源」欄位,要分後台／前台／排程就依前綴與操作者身分自己推。`unit_id` 記寫入當下的目前單位(`matrix.units` 開啟、有後台帳號、而且目前單位解析得出來時才有值;解析不出來時記 `null`,不會擋下寫入) |
 | `base_member` | 前台會員 |
 | `base_member_log` | 會員行為紀錄 |
 | `base_menu` | 可線上維護的選單資料 |
@@ -1533,7 +1576,9 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `base_sms_log` | 簡訊佇列與寄送結果 |
 | `base_telegram_log` | Telegram 佇列與送達結果 |
 | `base_telegram_subscription` | 後台使用者(`User`)的 Telegram 綁定(user_id / chat_id / username) |
+| `base_unit` | 組織單位的樹(`parent_id` 參照自己),`matrix.units` 開啟時使用。還有帳號被指派在這個單位時不能刪除 |
 | `base_user` | 後台帳號(含選填的姓名 `name`、信箱 `mail`、電話 `phone`,以及所屬群組 `group_ids`) |
+| `base_user_unit` | 帳號在某個單位的群組(`group_ids`)與直接授權(`permissions`),在該單位與它底下的單位有效。刪除帳號時一起刪除;群組還被這裡引用時不能刪除。`matrix.units` 開啟時,帳號表單多一個暫存子清單 `units`(子資源 `user/{user_id}/unit`),同一個單位只能列一次,群組的檢查與 `base_user.group_ids` 相同 |
 | `base_user_log` | 後台帳號的登入、登出、登入失敗、改密碼、MFA 與 Passkey 紀錄 |
 | `base_vendor` | 廠商 |
 | `base_vendor_log` | 廠商行為紀錄 |
@@ -1634,6 +1679,28 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 ### 語系
 
 送 `Matrix-Locale: en` header。值必須在 `matrix.locales` 裡,否則退回應用程式的預設語系。
+
+### 目前單位
+
+`matrix.units` 開啟時,後台請求用 `Matrix-Unit` header 帶目前單位的 id。權限依目前單位計算(見[選單即權限](#4-選單即權限))。
+
+- **可選擇的單位**:ROOT 與 Admin 是所有啟用中的單位(`enable_time` 已到、`disable_time` 未到);其他帳號是 `base_user_unit` 有資料的單位與它們底下的單位,同樣只算啟用中的。用 `admin/auth/units` 取得。
+- **帶了 header**:不是可選擇的單位就回 403 `unit-denied`。
+- **沒帶 header**:可選擇的單位只有一個就直接用它;一個都沒有時沒有目前單位,只有不分單位的群組與權限有效;不只一個時,用到權限的請求回 `unit-required`,`admin/auth/profile` 則回 `unit_required: true` 與空的選單。
+- 目前單位在第一次用到時才解析(例如 `permission-api` 檢查權限時),所以登入、`admin/auth/units` 這些不檢查權限的端點不需要帶 header。宿主要取目前單位用 `app(CurrentUnit::class)`:`id()`、`lineage()`(從根到目前單位)、`subtree()`(目前單位與它底下的單位)。
+- 前端把選擇存在各分頁自己的 `sessionStorage`,所以兩個分頁可以在不同單位。
+- `User::groupIds()`、`groups()`、`inGroup()` 可以帶單位:帶單位時是在該單位有效的群組(不分單位的加上該單位與上層單位的指派);不帶時是帳號在任何單位有的群組聯集。雲端硬碟的群組資料夾用不帶單位的版本,所以只在某個單位被指派的群組,也能使用它的資料夾。`matrix.units` 關閉時兩者都只看 `base_user.group_ids`。
+
+### 委派管理
+
+`matrix.units` 開啟時,一般帳號(ID 1001 以上)就算有帳號、群組、單位選單的權限,也受下列限制;ROOT 與 Admin 不受限制。判斷集中在 `UnitDelegation`。
+
+- **帳號清單**只列出在目前單位或它底下有 `base_user_unit` 的帳號,而且不含自己。編輯、刪除、列動作都只能對清單裡的帳號。
+- **帳號的單位**只能新增、修改、刪除目前單位或它底下的;範圍外的列看不到也動不了。新增的群組必須是自己在目前單位擁有的,新增的權限必須是自己在目前單位擁有的,否則回 422(`group_ids: in`、`permissions: in`、`unit_id: in`)。原本就有的群組與權限照舊保留。
+- **不分單位的欄位**(`base_user.group_ids`、`base_user.permissions`)在表單上是唯讀。
+- **新增帳號**必須帶 `units`,存檔後至少有一列在目前單位或它底下,否則回 `units: required`(否則帳號存好就從自己的清單消失);修改時把範圍內的列刪光也一樣。
+- **刪除帳號**時,帳號在範圍外還有單位就回 403 `permission-denied`,避免連帶刪掉別人管的指派。
+- **群組、群組的單位權限、單位樹**一律只有 ROOT 與 Admin 能改:這三個 model 的寫入與刪除事件直接擋下一般帳號(403 `permission-denied`),所以存檔、刪除、複製、排序、上下架、匯入都涵蓋。宿主在一般帳號的請求裡要寫入這三種資料時(例如新增門市時自動建立單位),目前會被擋下。
 
 ### `api/common/page`
 

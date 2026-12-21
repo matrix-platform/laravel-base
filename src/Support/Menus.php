@@ -87,7 +87,13 @@ class Menus {
         $configured = config('matrix.admin-menus');
         $menus = [];
 
-        foreach (tokenize(is_string($configured) ? $configured : null) as $name) {
+        $names = tokenize(is_string($configured) ? $configured : null);
+
+        if (config('matrix.units') === true && !in_array('unit', $names, true)) {
+            $names[] = 'unit';
+        }
+
+        foreach ($names as $name) {
             $bundle = app(Resources::class)->getMenuBundle($name);
 
             if ($bundle === null) {
