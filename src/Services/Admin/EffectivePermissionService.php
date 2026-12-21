@@ -5,10 +5,12 @@ namespace MatrixPlatform\Services\Admin;
 use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Support\AdminLevel;
+use MatrixPlatform\Support\AdminPermission;
 use MatrixPlatform\Support\Menus;
 use MatrixPlatform\Support\PermissionSources;
 use MatrixPlatform\Support\PermissionTree;
 use MatrixPlatform\Support\Subject;
+use MatrixPlatform\Support\UnitDelegation;
 use MatrixPlatform\Support\UnitTree;
 
 class EffectivePermissionService {
@@ -16,20 +18,40 @@ class EffectivePermissionService {
     public function __construct(private Subject $subject) {}
 
     /**
-     * @return array{username: string, all: bool, unit: ?int, units: list<array{id: int, parent_id: ?int, title: ?string}>, rows: list<array<string, mixed>>}
+     * @return array{username: string, breadcrumbs: list<array{title: string, path: ?string}>, all: bool, unit: ?int, units: list<array{id: int, parent_id: ?int, title: ?string}>, rows: list<array<string, mixed>>}
      */
     public function describe(User $user, mixed $unit): array {
         $tree = app(UnitTree::class);
-        $selected = $this->selected($unit, $tree->active());
+        $delegation = app(UnitDelegation::class);
+        $units = $delegation->restricted() ? array_values(array_intersect($tree->active(), $delegation->reach())) : $tree->active();
+        $selected = $this->selected($unit, $units, $user);
         $all = AdminLevel::of($user->id) !== AdminLevel::Regular;
 
         return [
             'username' => $user->username,
+            'breadcrumbs' => $this->breadcrumbs($user),
             'all' => $all,
             'unit' => $selected,
-            'units' => $tree->describe($tree->active()),
+            'units' => $tree->describe($units),
             'rows' => $all ? [] : $this->rows($user, $selected)
         ];
+    }
+
+    /**
+     * @return list<array{title: string, path: ?string}>
+     */
+    private function breadcrumbs(User $user): array {
+        $menus = app(Menus::class);
+        $menu = app(AdminPermission::class)->getCurrentMenu();
+        $crumbs = [];
+
+        while ($menu !== null) {
+            $crumbs[] = ['title' => $menu->title(), 'path' => $menu->tag === null ? null : str_replace('{id}', strval($user->id), $menu->path)];
+
+            $menu = $menus->above($menu);
+        }
+
+        return array_reverse($crumbs);
     }
 
     /**
@@ -68,9 +90,12 @@ class EffectivePermissionService {
     /**
      * @param list<int> $ordered
      */
-    private function selected(mixed $unit, array $ordered): ?int {
+    private function selected(mixed $unit, array $ordered, User $user): ?int {
         if ($unit === null || $unit === '') {
-            return $ordered === [] ? null : $ordered[0];
+            $assigned = array_values(array_intersect($ordered, $user->userUnits()->pluck('unit_id')->all()));
+            $first = $assigned === [] ? $ordered : $assigned;
+
+            return $first === [] ? null : $first[0];
         }
 
         $keys = BaseBuilder::keys($unit);

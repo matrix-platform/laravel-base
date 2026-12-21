@@ -172,4 +172,14 @@ class UnitDelegationTest extends FeatureTestCase {
         $this->send("admin/group/{$this->clerk->id}/update", ['title__tw' => 'Clerk', 'title__en' => 'Clerk', 'permissions' => null], $admin)->assertJsonPath('success', true);
     }
 
+    public function test_the_unit_picker_offers_only_units_within_reach(): void {
+        $staff = UserFactory::new()->createOne(['id' => 3001]);
+
+        $this->assign($staff, $this->taipei);
+
+        $columns = $this->send('admin/user/3001/staged/units')->json('data.columns');
+
+        $this->assertSame([$this->north->id, $this->taipei->id], array_column($this->columnByName($columns, 'unit_id')['options'], 'id'));
+    }
+
 }

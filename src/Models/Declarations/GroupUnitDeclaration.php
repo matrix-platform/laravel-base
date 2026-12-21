@@ -5,9 +5,8 @@ namespace MatrixPlatform\Models\Declarations;
 use MatrixPlatform\Columns\Declarations\Declares;
 use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Declarations\Definitions;
-use MatrixPlatform\Columns\Options\RelationOptions;
+use MatrixPlatform\Columns\Options\UnitOptions;
 use MatrixPlatform\Columns\Presentation;
-use MatrixPlatform\Models\Unit;
 use MatrixPlatform\Support\Metadata;
 
 class GroupUnitDeclaration implements Declares {
@@ -20,7 +19,7 @@ class GroupUnitDeclaration implements Declares {
             Definitions::primaryKey(),
             [
                 'group_id' => Definition::integer(Presentation::Hidden),
-                'unit_id' => Definition::integer(Presentation::Select, options: new RelationOptions(Unit::class), required: true)
+                'unit_id' => Definition::integer(Presentation::Select, options: new UnitOptions(), required: true)
             ],
             Definitions::permissions(),
             Definitions::auditings()

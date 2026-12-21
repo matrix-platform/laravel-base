@@ -110,4 +110,30 @@ class EffectivePermissionTest extends FeatureTestCase {
         $this->assertContains('permissions', $actions[2001]);
     }
 
+    public function test_the_first_unit_the_account_is_assigned_to_is_shown_by_default_under_its_breadcrumbs(): void {
+        $user = UserFactory::new()->createOne(['id' => 2001]);
+
+        UserUnit::forceCreate(['user_id' => $user->id, 'unit_id' => $this->taipei->id, 'group_ids' => []]);
+
+        $data = $this->send("admin/user/{$user->id}/permissions")->json('data');
+
+        $this->assertSame($this->taipei->id, $data['unit']);
+        $this->assertSame('user/2001/permissions', end($data['breadcrumbs'])['path']);
+    }
+
+    public function test_a_regular_viewer_is_offered_only_the_units_within_reach(): void {
+        $group = GroupFactory::new()->createOne(['permissions' => ['user' => ['query' => true]]]);
+        $viewer = UserFactory::new()->createOne(['id' => 2001]);
+        $user = UserFactory::new()->createOne(['id' => 2002]);
+
+        UserUnit::forceCreate(['user_id' => $viewer->id, 'unit_id' => $this->north->id, 'group_ids' => [$group->id]]);
+        UserUnit::forceCreate(['user_id' => $user->id, 'unit_id' => $this->taipei->id, 'group_ids' => []]);
+
+        $data = $this->withToken($viewer->createToken())
+            ->postJson("admin/user/{$user->id}/permissions", [], ['Matrix-Unit' => (string) $this->north->id])
+            ->json('data');
+
+        $this->assertSame(['north', 'taipei'], array_column($data['units'], 'title'));
+    }
+
 }

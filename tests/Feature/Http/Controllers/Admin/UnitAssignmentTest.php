@@ -130,4 +130,20 @@ class UnitAssignmentTest extends FeatureTestCase {
         $this->assertSame(0, UserUnit::query()->count());
     }
 
+    public function test_every_unit_can_be_picked_in_tree_order_with_its_depth_shown(): void {
+        $group = GroupFactory::new()->createOne();
+        $company = $this->unit('company');
+        $north = Unit::forceCreate(['parent_id' => $company->id, 'title__tw' => 'north', 'title__en' => 'north', 'ranking' => 1, 'enable_time' => now()->subDay()]);
+        $taipei = Unit::forceCreate(['parent_id' => $north->id, 'title__tw' => 'taipei', 'title__en' => 'taipei', 'ranking' => 1, 'enable_time' => now()->subDay()]);
+
+        $columns = $this->withToken($this->token)
+            ->postJson("admin/group/{$group->id}/staged/units", [], ['Matrix-Unit' => (string) $company->id])
+            ->json('data.columns');
+        $options = $this->columnByName($columns, 'unit_id')['options'];
+
+        $this->assertSame([$company->id, $north->id, $taipei->id], array_column($options, 'id'));
+        $this->assertSame(['company', "\u{3000}north", "\u{3000}\u{3000}taipei"], array_column($options, 'title'));
+        $this->assertSame([[], [], []], array_column($options, 'children'));
+    }
+
 }

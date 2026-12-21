@@ -306,6 +306,17 @@ return [
 
     'splitButtonCaret' => 'その他の操作',
 
+    'staged.add' => '追加',
+    'staged.added' => '新規',
+    'staged.changed' => '変更済み',
+    'staged.confirm' => 'OK',
+    'staged.delete' => '削除',
+    'staged.edit' => '編集',
+    'staged.removed' => '削除',
+    'staged.restore' => '元に戻す',
+    'staged.sort' => '並べ替え',
+    'staged.status' => '状態',
+
     'tableActions' => '操作',
     'tableEmpty' => 'データが見つかりません',
     'tableEnabled' => '有効',

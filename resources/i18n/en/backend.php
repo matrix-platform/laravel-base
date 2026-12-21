@@ -306,6 +306,17 @@ return [
 
     'splitButtonCaret' => 'More Actions',
 
+    'staged.add' => 'Add',
+    'staged.added' => 'New',
+    'staged.changed' => 'Changed',
+    'staged.confirm' => 'OK',
+    'staged.delete' => 'Delete',
+    'staged.edit' => 'Edit',
+    'staged.removed' => 'Removed',
+    'staged.restore' => 'Restore',
+    'staged.sort' => 'Sort',
+    'staged.status' => 'Status',
+
     'tableActions' => 'Actions',
     'tableEmpty' => 'No Data Found',
     'tableEnabled' => 'Enabled',

@@ -306,6 +306,17 @@ return [
 
     'splitButtonCaret' => '更多操作',
 
+    'staged.add' => '新增',
+    'staged.added' => '新增',
+    'staged.changed' => '已修改',
+    'staged.confirm' => '确定',
+    'staged.delete' => '删除',
+    'staged.edit' => '修改',
+    'staged.removed' => '删除',
+    'staged.restore' => '还原',
+    'staged.sort' => '排序',
+    'staged.status' => '状态',
+
     'tableActions' => '操作',
     'tableEmpty' => '未找到数据',
     'tableEnabled' => '启用',
