@@ -474,6 +474,7 @@ abstract class CrudService {
             'group' => $column->group,
             'hint' => $column->hint,
             'locked' => $column->locked,
+            ...$column->options instanceof SearchableOptions ? ['lookup' => $this->prefix()] : [],
             'op' => $column->op,
             'options' => $this->choices($column, $record),
             'path' => $column->path === null || app(AdminPermission::class)->linkable($column->path) ? $column->path : null,

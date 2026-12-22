@@ -15,6 +15,7 @@ use MatrixPlatform\Services\Admin\Crud\ExportService;
 use MatrixPlatform\Services\Admin\Crud\GetService;
 use MatrixPlatform\Services\Admin\Crud\ImportService;
 use MatrixPlatform\Services\Admin\Crud\InsertService;
+use MatrixPlatform\Services\Admin\Crud\ListService;
 use MatrixPlatform\Services\Admin\Crud\NewService;
 use MatrixPlatform\Services\Admin\Shared\LookupService;
 use MatrixPlatform\Services\Admin\Shared\ManipulationLogService;
@@ -128,8 +129,17 @@ class LookupOptionsTest extends FeatureTestCase {
         $blank = $this->widgets(NewService::class)->new([]);
         $edit = $this->widgets(GetService::class)->get(strval($widget->id));
 
-        $this->assertSame(['lookup', []], [$blank['columns'][1]['presentation'], $blank['columns'][1]['options']]);
+        $this->assertSame(['lookup', [], 'widget'], [$blank['columns'][1]['presentation'], $blank['columns'][1]['options'], $blank['columns'][1]['lookup']]);
+        $this->assertArrayNotHasKey('lookup', $blank['columns'][0]);
         $this->assertSame(['Apple'], $this->titles($edit['columns'][1]['options']));
+    }
+
+    public function test_a_list_names_only_the_values_on_its_page(): void {
+        Widget::forceCreate(['title' => 'w', 'relic_id' => $this->keepsakes['Banana']->id]);
+
+        $listed = $this->widgets(ListService::class)->list([]);
+
+        $this->assertSame(['Banana'], $this->titles($listed['columns'][1]['options']));
     }
 
     public function test_a_saved_value_must_be_found_within_the_scope(): void {

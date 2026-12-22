@@ -740,8 +740,8 @@ $guard = function (Model $model): void {
 'item_id' => Definition::integer(options: new LookupOptions(Item::class, ['code', 'name'])),
 ```
 
-- **回應**:欄位的 `presentation` 是 `lookup`;`options` 只帶目前的值(新增頁與清單篩選是空陣列,編輯頁是已選的那一筆,含已軟刪除的),標題取被參照 model 的 metadata `title`。
-- **搜尋**:前端打 `admin/lookup/query`,body 是 `{ prefix, name, keyword }`(`prefix` 是資源的路由前綴,`name` 是欄位名稱),回應是選項清單(與 `options` 同構),預設最多 20 筆(建構子第三個參數),依比對欄位排序。比對是不分大小寫的部分比對(`ilike`,`%`、`_` 當一般字元);被參照 model 有上下架欄位時只找上架中的;空白關鍵字回傳排序最前面的幾筆。
+- **回應**:欄位的 `presentation` 是 `lookup`,另帶 `lookup`(資源前綴,搜尋時原樣送回當 `prefix`,只有這種欄位才有這個鍵);`options` 只帶目前的值(新增頁與清單篩選是空陣列,編輯頁是已選的那一筆,含已軟刪除的),清單只帶這一頁出現過的值;標題取被參照 model 的 metadata `title`。
+- **搜尋**:前端打 `admin/lookup/query`,body 是 `{ prefix, name, keyword }`(`prefix` 是欄位的 `lookup`,`name` 是欄位名稱),回應是選項清單(與 `options` 同構),預設最多 20 筆(建構子第三個參數),依比對欄位排序。比對是不分大小寫的部分比對(`ilike`,`%`、`_` 當一般字元);被參照 model 有上下架欄位時只找上架中的;空白關鍵字回傳排序最前面的幾筆。
 - **權限**:借用該資源的選單授權,有 `query`、`insert` 或 `update` 任一個就能搜尋;沒有就 403。欄位必須是該 model 的 Definition 宣告、而且選項來源是 `SearchableOptions`,否則 422 `name: in`。
 - **範圍**:查詢一律經過被參照 model 的 `query()`,它的 global scope(例如站台的公司範圍)照樣套用。存檔時另外檢查送來的值找得到(已軟刪除的也算),找不到回 422 `in`,所以不能用竄改的請求指到範圍外的資料。
 - **匯入、匯出、異動紀錄**:都不讀整張表。匯入以標題完全比對查 id(查不到或同名兩筆以上 → `in`),範本不帶下拉選單;匯出每遇到一個新的 id 查一次名稱(同一個 id 只查一次);異動紀錄只查這一頁出現過的 id。

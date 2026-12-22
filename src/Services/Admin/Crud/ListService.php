@@ -9,6 +9,7 @@ use Illuminate\Support\Arr;
 use MatrixPlatform\Columns\Column;
 use MatrixPlatform\Columns\ColumnResolver;
 use MatrixPlatform\Columns\Options\BundleOptions;
+use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Query\QueryPlan;
 use MatrixPlatform\Columns\Query\Sort;
 use MatrixPlatform\Columns\Query\Sorting;
@@ -109,7 +110,7 @@ class ListService extends CrudService {
             'breadcrumbs' => $this->breadcrumbs($this->foreign() === null ? [null, ...$parents] : $parents, $context),
             'context' => $data === [] ? (object) [] : $data,
             'rows' => $rows,
-            'columns' => array_map(fn (array $column): array => [...$column, 'default' => in_array($column['name'], $defaults, true), 'replaces' => array_get_value($pool->replaced, $column['name'])], $this->payload($columns, $context)),
+            'columns' => array_map(fn (array $column): array => [...$column, 'default' => in_array($column['name'], $defaults, true), 'replaces' => array_get_value($pool->replaced, $column['name'])], $this->named($this->payload($columns, $context), $columns, $rows)),
             'filters' => $arrangeable ? $this->payload([$this->scheduleColumn()], $context) : [],
             'features' => $arrangeable && $this->arrangeable !== false ? $this->arrangeFeatures($prefix) : [],
             'preference' => $this->columnPreference($preference),
@@ -187,6 +188,24 @@ class ListService extends CrudService {
         $aggregated = array_filter($columns, fn (Column $column): bool => $column->expression->aggregate !== null && !in_array($column->name, $used, true));
 
         return array_column($aggregated, 'name');
+    }
+
+    /**
+     * @param list<array<string, mixed>> $payload
+     * @param list<Column> $columns
+     * @param list<array<string, mixed>> $rows
+     * @return list<array<string, mixed>>
+     */
+    private function named(array $payload, array $columns, array $rows): array {
+        foreach ($columns as $index => $column) {
+            if ($column->options instanceof SearchableOptions) {
+                $ids = array_filter(array_column($rows, $column->name), fn (mixed $id): bool => is_int($id) || is_string($id));
+
+                $payload[$index]['options'] = $column->options->find(array_values($ids), true);
+            }
+        }
+
+        return $payload;
     }
 
     /**
