@@ -9,6 +9,7 @@ use MatrixPlatform\Attributes\Declared;
 use MatrixPlatform\Models\Concerns\GuardedByDelegation;
 use MatrixPlatform\Models\Declarations\UnitDeclaration;
 use MatrixPlatform\Support\UnitLocks;
+use MatrixPlatform\Support\UnitTree;
 
 /**
  * @property int $id
@@ -35,6 +36,8 @@ class Unit extends BaseModel {
         static::creating(UnitLocks::creating(...));
         static::deleting(UnitLocks::deleting(...));
         static::updating(UnitLocks::updating(...));
+        static::deleted(fn () => app()->forgetInstance(UnitTree::class));
+        static::saved(fn () => app()->forgetInstance(UnitTree::class));
     }
 
     protected $table = 'base_unit';
