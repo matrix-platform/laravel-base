@@ -3,6 +3,7 @@
 namespace MatrixPlatform\Services\Admin\Shared;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use MatrixPlatform\Http\Controllers\Admin\CrudController;
 use MatrixPlatform\Routing\ActionRoutes;
 use MatrixPlatform\Support\AdminPermission;
@@ -57,7 +58,7 @@ class SharedModelResolver {
             ->whereKey($id)
             ->exists();
 
-        $visible = $exists ? $controller->scopedQuery()->withoutGlobalScopes()->whereKey($id)->exists() : $controller->historyVisible($id);
+        $visible = $exists ? $controller->scopedQuery()->withoutGlobalScope(SoftDeletingScope::class)->whereKey($id)->exists() : $controller->historyVisible($id);
 
         if (!$visible) {
             error('data-not-found', 404);

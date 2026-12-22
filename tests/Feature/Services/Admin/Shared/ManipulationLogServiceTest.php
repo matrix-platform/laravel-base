@@ -9,6 +9,7 @@ use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Declarations\Definitions;
 use MatrixPlatform\Columns\Options\Option;
 use MatrixPlatform\Columns\Options\OptionProvider;
+use MatrixPlatform\Exceptions\ServiceException;
 use MatrixPlatform\Models\Group;
 use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\Menu;
@@ -23,6 +24,8 @@ use Tests\Factories\MemberFactory;
 use Tests\Factories\UserFactory;
 use Tests\Factories\VendorFactory;
 use Tests\FeatureTestCase;
+use Tests\Stubs\Keepsake;
+use Tests\Stubs\KeepsakeController;
 use Tests\Stubs\Relic;
 use Tests\Stubs\StubDeclaration;
 use Tests\Stubs\Widget;
@@ -36,13 +39,16 @@ class ManipulationLogServiceTest extends FeatureTestCase {
     protected function defineRoutes($router): void {
         $router->middleware(['envelope-api', 'user-api'])
             ->prefix('admin')
-            ->group(fn () => ActionRoutes::mount('widget', WidgetController::class));
+            ->group(function (): void {
+                ActionRoutes::mount('keepsake', KeepsakeController::class);
+                ActionRoutes::mount('widget', WidgetController::class);
+            });
     }
 
     protected function setUp(): void {
         parent::setUp();
 
-        $this->useMenuFixtures('base crud');
+        $this->useMenuFixtures('base crud keepsake');
 
         $this->actAsRoot();
     }
@@ -101,6 +107,30 @@ class ManipulationLogServiceTest extends FeatureTestCase {
 
         $this->assertNull(Group::query()->find($id));
         $this->assertSame(['Deleted', 'Created'], $this->service()->query('group', $id, 1, 20)['rows']->pluck('type')->all());
+    }
+
+    public function test_a_record_outside_a_global_scope_of_the_model_reports_no_history(): void {
+        app(MetadataRegistry::class)->register(Keepsake::class, new StubDeclaration(new Metadata('keepsake', 'label')));
+
+        $hidden = Keepsake::forceCreate(['label' => 'hidden', 'ranking' => 1]);
+
+        try {
+            $this->service()->query('keepsake', $hidden->id, 1, 20);
+
+            $this->fail('the history of a record outside the scope was reported');
+        } catch (ServiceException $exception) {
+            $this->assertSame('data-not-found', $exception->getError());
+        }
+    }
+
+    public function test_a_soft_deleted_record_still_reports_its_history(): void {
+        app(MetadataRegistry::class)->register(Keepsake::class, new StubDeclaration(new Metadata('keepsake', 'label')));
+
+        $shown = Keepsake::forceCreate(['label' => 'shown', 'ranking' => 1]);
+
+        $shown->delete();
+
+        $this->assertSame(['Deleted', 'Created'], $this->service()->query('keepsake', $shown->id, 1, 20)['rows']->pluck('type')->all());
     }
 
     public function test_pagination_limits_the_returned_rows_and_reports_the_total(): void {
