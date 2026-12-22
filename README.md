@@ -480,6 +480,8 @@ class WidgetDeclaration implements Declares {
 
 沒有 `#[Declared]` 的 model 一進 CRUD 端點就是 `undeclared-model`。
 
+**欄位標題一律先查語系檔**(`model/{資料表}.php`,複合欄位的子欄位查 `model/{group}.php`),查不到才用宣告帶的 `title`(`Definition::text(title: '產地')`,`composite()` 以外的工廠方法都有這個具名參數),兩者都沒有就顯示 `{欄位名}`。`title` 給執行時才決定的欄位用,例如變體的 `definitions()` 從資料表讀出使用者定義的欄位;一般欄位照舊寫語系檔,翻譯才能在覆寫頁調整。
+
 **JSON 欄位形狀依情境動態變動,用 `Definition::composite()`。**
 
 ```php
@@ -514,7 +516,7 @@ translatable 的子欄位就是一個 `translatable: true` 的普通 column,前�
 因此:
 
 - `{欄位名}__` 是**保留前綴**。真的有一個叫 `data__layout` 的實體欄位就會撞,引擎不會警告。
-- 子欄位的標題查 `resources/i18n/{locale}/model/{group}.php`(不是 `model/{資料表}.php`),`{子欄位名}:placeholder` / `:hint` / `:remark` 同一份。**同一個 group 的所有 type 共用這一份**,所以同名的子欄位會拿到同一個標題;要讓某個 type 的子欄位有自己的說法,再放一份 `model/{group}-{type}.php`,它**逐 key 覆蓋**共用那份(跟 `model/default.php` 與 `model/{資料表}.php` 的關係一樣),沒寫到的 key 落回共用層,檔案不存在就只剩共用層。
+- 子欄位的標題查 `resources/i18n/{locale}/model/{group}.php`(不是 `model/{資料表}.php`),查不到才用子欄位宣告的 `title`,`{子欄位名}:placeholder` / `:hint` / `:remark` 同一份。**同一個 group 的所有 type 共用這一份**,所以同名的子欄位會拿到同一個標題;要讓某個 type 的子欄位有自己的說法,再放一份 `model/{group}-{type}.php`,它**逐 key 覆蓋**共用那份(跟 `model/default.php` 與 `model/{資料表}.php` 的關係一樣),沒寫到的 key 落回共用層,檔案不存在就只剩共用層。
 - 子欄位可以宣告 `section`、`required`、`rule`、`options`、`presentation`,全部照一般欄位生效。
 - **清單與匯出不展開**,composite 只在表單情境有意義。
 

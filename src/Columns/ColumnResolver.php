@@ -55,7 +55,7 @@ class ColumnResolver {
             $this->rule($column, $definition),
             $this->sortable($column, $type, $presentation, $virtual),
             $column->section === null ? $definition?->section : $column->section,
-            $silent ? $this->fallback($column) : $this->title($root, $column),
+            $silent ? $this->fallback($column) : $this->title($root, $column, $definition),
             $definition !== null && $definition->translatable,
             $type,
             $definition !== null && $definition->unique,
@@ -288,10 +288,14 @@ class ColumnResolver {
         return $current;
     }
 
-    private function title(Model $root, ParsedColumn $column): string {
+    private function title(Model $root, ParsedColumn $column, ?Definition $definition): string {
         $found = $this->label($root, $column, $column->title, '');
 
-        return $found === null ? $this->unresolved($column) : $found;
+        if ($found !== null) {
+            return $found;
+        }
+
+        return $definition === null || $definition->title === null ? $this->unresolved($column) : $definition->title;
     }
 
     private function type(ParsedColumn $column, ?Definition $definition, ?string $cast): ColumnType {

@@ -8,6 +8,7 @@ use MatrixPlatform\Services\Admin\Crud\UpdateService;
 use Tests\Factories\PageFactory;
 use Tests\FeatureTestCase;
 use Tests\Stubs\TestNestedCompositeFields;
+use Tests\Stubs\TestTitledFields;
 
 class CompositeTest extends FeatureTestCase {
 
@@ -62,6 +63,14 @@ class CompositeTest extends FeatureTestCase {
         $this->assertSame(['甲', 'A'], [$rows[1]['data__content__tw'], $rows[1]['data__content__en']]);
         $this->assertArrayNotHasKey('data__seconds', $rows[1]);
         $this->assertSame(['page_id', 'type', 'title', 'data__seconds'], array_column($form, 'name'));
+    }
+
+    public function test_a_subfield_falls_back_to_its_declared_title_when_no_bundle_names_it(): void {
+        $this->useVariants(['block-data' => ['gallery' => TestTitledFields::class]]);
+
+        $form = $this->updater()->form($this->block('gallery', [])->id, null);
+
+        $this->assertSame(['Slide seconds', 'Caption', '{note}'], array_column(array_slice($form, 3), 'title'));
     }
 
     public function test_a_readonly_composite_keeps_its_stored_data_on_update(): void {

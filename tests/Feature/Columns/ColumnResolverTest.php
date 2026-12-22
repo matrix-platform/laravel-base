@@ -50,6 +50,18 @@ class ColumnResolverTest extends FeatureTestCase {
         return app(ColumnResolver::class)->resolve((new ColumnParser())->parse($column), $root === null ? new Widget() : $root);
     }
 
+    public function test_a_declared_title_names_a_column_no_bundle_names(): void {
+        $this->declare(['nickname' => Definition::text(title: 'Nickname')]);
+
+        $this->assertSame('Nickname', $this->resolve('nickname')->title);
+    }
+
+    public function test_a_bundle_title_wins_over_the_declared_one(): void {
+        $this->declare(['create_time' => Definition::dateTime(title: 'ignored')]);
+
+        $this->assertSame(i18n('model/default.create_time'), $this->resolve('create_time')->title);
+    }
+
     public function test_the_section_a_definition_declares_reaches_the_column(): void {
         $this->declare(['title' => Definition::text(section: 'other')]);
 

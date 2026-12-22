@@ -104,7 +104,7 @@ class Form {
                 rule: $definition->rule instanceof Closure ? ($definition->rule)() : $definition->rule,
                 sortable: false,
                 section: $definition->section === null ? $composite->section : $definition->section,
-                title: $title === null ? "{{$field}}" : $title,
+                title: $title === null ? ($definition->title === null ? "{{$field}}" : $definition->title) : $title,
                 translatable: $definition->translatable,
                 type: $definition->type,
                 unique: false,
