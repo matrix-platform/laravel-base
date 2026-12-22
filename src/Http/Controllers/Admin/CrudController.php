@@ -134,7 +134,17 @@ abstract class CrudController extends BaseController {
      */
     #[Action]
     public function export(Request $request): array {
-        return $this->onExport($this->service(ExportService::class))->export($request->all());
+        $service = $this->onExport($this->service(ExportService::class));
+        $queued = $service->enqueue($request->all());
+
+        return $queued === null ? $service->export($request->all()) : $queued;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    public function exporter(string $mount, array $params): ExportService {
+        return $this->onExport($this->service(ExportService::class, $mount, $params));
     }
 
     /**

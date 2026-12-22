@@ -37,6 +37,7 @@
         "james-heinrich/getid3": "^1.9",
         "laravel/framework": "^13.23",
         "minishlink/web-push": "^11.0",
+        "openspout/openspout": "^5.16",
         "pragmarx/google2fa": "^9.1",
         "web-auth/webauthn-lib": "^5.3"
     },

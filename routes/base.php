@@ -8,6 +8,7 @@ use MatrixPlatform\Http\Controllers\Admin\CfgResourceController;
 use MatrixPlatform\Http\Controllers\Admin\CityAreaController;
 use MatrixPlatform\Http\Controllers\Admin\CityController;
 use MatrixPlatform\Http\Controllers\Admin\DriveController;
+use MatrixPlatform\Http\Controllers\Admin\ExportController;
 use MatrixPlatform\Http\Controllers\Admin\FileController;
 use MatrixPlatform\Http\Controllers\Admin\GeoLocationController;
 use MatrixPlatform\Http\Controllers\Admin\GroupController;
@@ -58,12 +59,14 @@ Route::middleware(['locale-api', 'encrypted-api', 'envelope-api'])->group(functi
 
         Route::middleware('user-api')->group(function () {
             EnvelopeMiddleware::raw(Route::get('drive/{id}/download', [DriveController::class, 'download']));
+            EnvelopeMiddleware::raw(Route::get('user/exports/{id}/download', [ExportController::class, 'download']));
 
             ActionRoutes::mount('drive', DriveController::class);
             ActionRoutes::mount('file', FileController::class);
             ActionRoutes::mount('lookup', LookupController::class);
             ActionRoutes::mount('manipulation-log', ManipulationLogController::class);
             ActionRoutes::mount('schedule', ScheduleController::class);
+            ActionRoutes::mount('user/exports', ExportController::class);
             ActionRoutes::mount('user/passkey', PasskeyController::class);
             ActionRoutes::mount('user/preference', PreferenceController::class);
             ActionRoutes::mount('user/telegram', UserTelegramSubscriptionController::class);

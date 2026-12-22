@@ -58,7 +58,8 @@ class QueryCountTest extends FeatureTestCase {
             ->filterColumns(['amount'])
             ->export(['filters' => ['amount' => ['op' => 'between', 'from' => 1, 'to' => 9]], 'sort' => [['name' => 'amount', 'direction' => 'desc']]]));
 
-        $this->assertSame(3, $count);
+        // The rows are read through a server-side cursor: declare, fetch and close replace the single select.
+        $this->assertSame(5, $count);
     }
 
     public function test_a_get_sends_a_fixed_number_of_queries(): void {

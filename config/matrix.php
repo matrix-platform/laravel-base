@@ -29,6 +29,12 @@ return [
 
     'drive-disk' => 'local',
 
+    'export-disk' => 'local',
+
+    'export-retention-days' => 7,
+
+    'export-sync-limit' => 10000,
+
     'file-private-disk' => 'local',
 
     'file-public-disk' => 'public',

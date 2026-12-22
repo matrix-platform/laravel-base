@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use MatrixPlatform\Console\Commands\ClearResourceCacheCommand;
 use MatrixPlatform\Console\Commands\DispatchMessagesCommand;
 use MatrixPlatform\Console\Commands\MakeCrudCommand;
+use MatrixPlatform\Console\Commands\PruneExportsCommand;
 use MatrixPlatform\Console\Commands\PruneTokensCommand;
 use MatrixPlatform\Console\Commands\ResetUserPasswordCommand;
 use MatrixPlatform\Console\Commands\RotateEncryptionKeyCommand;
@@ -57,6 +58,7 @@ class BaseServiceProvider extends ServiceProvider {
                 ClearResourceCacheCommand::class,
                 DispatchMessagesCommand::class,
                 MakeCrudCommand::class,
+                PruneExportsCommand::class,
                 PruneTokensCommand::class,
                 ResetUserPasswordCommand::class,
                 RotateEncryptionKeyCommand::class,

@@ -4,6 +4,7 @@ namespace MatrixPlatform\Services\Admin\Crud;
 
 use Closure;
 use DateTimeInterface;
+use Generator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -13,9 +14,18 @@ use MatrixPlatform\Columns\Options\Option;
 use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Presentation;
 use MatrixPlatform\Columns\Query\Sorting;
+use MatrixPlatform\Jobs\ExportJob;
+use MatrixPlatform\Models\Export;
+use MatrixPlatform\Models\ExportStatus;
+use MatrixPlatform\Routing\ActionRoutes;
+use MatrixPlatform\Support\CurrentUnit;
+use MatrixPlatform\Support\ExportWriter;
 use MatrixPlatform\Support\ScheduleFilter;
+use Throwable;
 
 class ExportService extends CrudService {
+
+    private const BATCH = 2000;
 
     /**
      * @var array<string, Closure>
@@ -61,40 +71,35 @@ class ExportService extends CrudService {
     }
 
     /**
+     * @return array{queued: true, id: int, title: string}|null
+     */
+    public function enqueue(mixed $input): ?array {
+        $values = is_array($input) ? $input : [];
+
+        if (!$this->queueable()) {
+            return null;
+        }
+
+        [$query] = $this->prepared($values);
+
+        if ($query->count() <= config()->integer('matrix.export-sync-limit')) {
+            return null;
+        }
+
+        return ['queued' => true, 'id' => $this->queue($values)->id, 'title' => $this->heading()];
+    }
+
+    /**
      * @return array{title: string, columns: list<array<string, mixed>>, rows: list<array<string, string>>}
      */
     public function export(mixed $input): array {
         $values = is_array($input) ? $input : [];
-        $declared = $this->columns;
-        $pooled = $this->pool($this->resolved($this->filterColumns), $this->optionals)->columns;
-        $filterable = array_column($pooled, 'name');
-        $outputs = $this->visible($this->outputs($declared, $pooled, array_get_value($values, 'columns')));
-        $fields = $this->fields($outputs, $this->locales);
-        $filters = Arr::only(Arr::wrap(array_get_value($values, 'filters')), [...$filterable, ScheduleFilter::NAME]);
-        $sorts = array_values(array_filter(Arr::wrap(array_get_value($values, 'sort')), fn (mixed $sort): bool => is_array($sort) && in_array(array_get_value($sort, 'name'), $filterable, true)));
-        $used = [...array_keys($filters), ...array_column($sorts, 'name'), ...array_map(fn (string $sort): string => ltrim($sort, '-'), $this->sorting)];
-        $names = array_column($outputs, 'name');
+        [$query, $fields] = $this->prepared($values);
+        $rows = [];
 
-        $queried = [...$outputs, ...array_values(array_filter($pooled, fn (Column $column): bool => in_array($column->name, $used, true) && !in_array($column->name, $names, true)))];
-
-        $this->attach($this->model);
-
-        $items = Arr::wrap(array_get_value($values, 'id'));
-        $plan = $this->plan($queried);
-        $query = $this->projection($plan);
-
-        $this->select($query, $plan, $this->selects);
-        $this->filter($query, $plan, $filters);
-
-        if ($items !== []) {
-            $query->whereKey($items);
+        foreach ($this->stream($query, $fields) as $row) {
+            $rows[] = $row;
         }
-
-        (new Sorting($this->sorting))->apply($query, $plan, $sorts);
-
-        $query->orderBy($this->model->getQualifiedKeyName());
-
-        $rows = $this->rows($query, $fields);
 
         return [
             'title' => $this->heading(),
@@ -145,6 +150,25 @@ class ExportService extends CrudService {
         return $this;
     }
 
+    /**
+     * @param array<string, mixed> $input
+     */
+    public function write(array $input, ExportWriter $writer): int {
+        [$query, $fields] = $this->prepared($input);
+        $count = 0;
+
+        $writer->open(array_column($fields, 'title'));
+
+        foreach ($this->stream($query, $fields) as $row) {
+            $writer->add(array_values($row));
+            $count++;
+        }
+
+        $writer->close();
+
+        return $count;
+    }
+
     private function format(mixed $value, Column $column): string {
         if ($value === null) {
             return '';
@@ -163,16 +187,33 @@ class ExportService extends CrudService {
         return $format === null ? $this->text($value) : $this->moment($value, $format);
     }
 
+    /**
+     * @param list<Model> $models
+     * @param list<array{name: string, column: Column, title: string}> $fields
+     * @return list<array<string, string>>
+     */
+    private function formatted(array $models, array $fields): array {
+        $this->prefetch($models);
+
+        return array_map(function (Model $row) use ($fields): array {
+            $this->inspect($row);
+
+            $data = [];
+
+            foreach ($fields as $field) {
+                $column = $field['column'];
+                $raw = $row->getAttribute($field['name']);
+                $override = array_get_value($this->cells, $column->name);
+
+                $data[$field['name']] = $override instanceof Closure ? $this->text($override($raw, $row)) : $this->format($raw, $column);
+            }
+
+            return $data;
+        }, $models);
+    }
+
     private function label(mixed $value, string $name): string {
         $key = $this->text($value);
-        $searchable = array_get_value($this->searchable, $name);
-
-        if ($searchable instanceof SearchableOptions && !array_key_exists($key, $this->options[$name])) {
-            $found = $searchable->find([$key], true);
-
-            $this->options[$name][$key] = $found === [] ? $key : $found[0]->title;
-        }
-
         $map = array_get_value($this->options, $name);
         $title = is_array($map) ? array_get_value($map, $key) : null;
 
@@ -221,11 +262,79 @@ class ExportService extends CrudService {
     }
 
     /**
-     * @param Builder<Model> $query
-     * @param list<array{name: string, column: Column, title: string}> $fields
-     * @return list<array<string, string>>
+     * @param list<Model> $models
      */
-    private function rows(Builder $query, array $fields): array {
+    private function prefetch(array $models): void {
+        foreach ($this->searchable as $name => $options) {
+            $missing = [];
+
+            foreach ($models as $model) {
+                foreach ($this->many($model->getAttribute($name)) as $value) {
+                    $key = $this->text($value);
+
+                    if ($value !== null && $key !== '' && !array_key_exists($key, $this->options[$name])) {
+                        $missing[$key] = $key;
+                    }
+                }
+            }
+
+            if ($missing === []) {
+                continue;
+            }
+
+            foreach ($options->find(array_values($missing), true) as $option) {
+                $this->options[$name][strval($option->id)] = $option->title;
+            }
+
+            foreach ($missing as $key) {
+                if (!array_key_exists($key, $this->options[$name])) {
+                    $this->options[$name][$key] = $key;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     * @return array{Builder<Model>, list<array{name: string, column: Column, title: string}>}
+     */
+    private function prepared(array $values): array {
+        $declared = $this->columns;
+        $pooled = $this->pool($this->resolved($this->filterColumns), $this->optionals)->columns;
+        $filterable = array_column($pooled, 'name');
+        $outputs = $this->visible($this->outputs($declared, $pooled, array_get_value($values, 'columns')));
+        $fields = $this->fields($outputs, $this->locales);
+        $filters = Arr::only(Arr::wrap(array_get_value($values, 'filters')), [...$filterable, ScheduleFilter::NAME]);
+        $sorts = array_values(array_filter(Arr::wrap(array_get_value($values, 'sort')), fn (mixed $sort): bool => is_array($sort) && in_array(array_get_value($sort, 'name'), $filterable, true)));
+        $used = [...array_keys($filters), ...array_column($sorts, 'name'), ...array_map(fn (string $sort): string => ltrim($sort, '-'), $this->sorting)];
+        $names = array_column($outputs, 'name');
+
+        $queried = [...$outputs, ...array_values(array_filter($pooled, fn (Column $column): bool => in_array($column->name, $used, true) && !in_array($column->name, $names, true)))];
+
+        $this->attach($this->model);
+
+        $items = Arr::wrap(array_get_value($values, 'id'));
+        $plan = $this->plan($queried);
+        $query = $this->projection($plan);
+
+        $this->select($query, $plan, $this->selects);
+        $this->filter($query, $plan, $filters);
+
+        if ($items !== []) {
+            $query->whereKey($items);
+        }
+
+        (new Sorting($this->sorting))->apply($query, $plan, $sorts);
+
+        $query->orderBy($this->model->getQualifiedKeyName());
+
+        return [$query, $fields];
+    }
+
+    /**
+     * @param list<array{name: string, column: Column, title: string}> $fields
+     */
+    private function prime(array $fields): void {
         foreach (array_column(array_column($fields, 'column'), null, 'name') as $name => $column) {
             if ($column->options instanceof SearchableOptions) {
                 $this->options[$name] = [];
@@ -240,26 +349,63 @@ class ExportService extends CrudService {
                 $this->options[$name] = $titles;
             }
         }
+    }
 
-        $rows = [];
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function queue(array $values): Export {
+        $export = new Export();
 
-        foreach ($query->cursor() as $row) {
-            $this->inspect($row);
+        $export->forceFill([
+            'prefix' => $this->prefix(),
+            'params' => $this->params,
+            'input' => $values,
+            'title' => $this->heading(),
+            'unit_id' => app(CurrentUnit::class)->known(),
+            'status' => ExportStatus::Queued
+        ]);
+        $export->save();
 
-            $data = [];
+        ExportJob::dispatch($export->id);
 
-            foreach ($fields as $field) {
-                $column = $field['column'];
-                $raw = $row->getAttribute($field['name']);
-                $override = array_get_value($this->cells, $column->name);
+        return $export;
+    }
 
-                $data[$field['name']] = $override instanceof Closure ? $this->text($override($raw, $row)) : $this->format($raw, $column);
-            }
+    private function queueable(): bool {
+        return actor()->user() !== null && ActionRoutes::controller($this->prefix()) !== null;
+    }
 
-            $rows[] = $data;
+    /**
+     * @param Builder<Model> $query
+     * @param list<array{name: string, column: Column, title: string}> $fields
+     * @return Generator<int, array<string, string>>
+     */
+    private function stream(Builder $query, array $fields): Generator {
+        $this->prime($fields);
+
+        $base = $query->toBase();
+        $connection = $query->getConnection();
+        $cursor = 'matrix_export_' . spl_object_id($this);
+
+        $connection->beginTransaction();
+
+        try {
+            $connection->statement("declare {$cursor} no scroll cursor for {$base->toSql()}", $base->getBindings());
+
+            do {
+                $models = array_values($query->hydrate($connection->select('fetch ' . self::BATCH . " from {$cursor}"))->all());
+
+                yield from $this->formatted($models, $fields);
+            } while (count($models) === self::BATCH);
+
+            $connection->statement("close {$cursor}");
+            $connection->commit();
+        } catch (Throwable $exception) {
+            $connection->rollBack();
+
+            throw $exception;
         }
-
-        return $rows;
     }
 
     private function text(mixed $value): string {

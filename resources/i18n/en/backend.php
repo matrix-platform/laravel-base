@@ -138,6 +138,15 @@ return [
 
     'export.locale-column' => ':title (:locale)',
 
+    'exports.download' => 'Download',
+    'exports.empty' => 'No exports yet',
+    'exports.queued' => 'The export has started; download it from My exports when it is done',
+    'exports.rows' => '{count} rows',
+    'exports.status-done' => 'Done',
+    'exports.status-failed' => 'Failed',
+    'exports.status-queued' => 'Queued',
+    'exports.status-running' => 'Exporting',
+
     'fileChoose' => 'Choose a file, or drag it here',
     'fileDownload' => 'Download',
     'fileDrag' => 'Drag to Reorder',
@@ -165,6 +174,7 @@ return [
     'home.change-password' => 'Change Password',
     'home.confirm-password' => 'Confirm New Password',
     'home.current-password' => 'Current Password',
+    'home.exports' => 'My exports',
     'home.logout' => 'Logout',
     'home.mfa' => 'Two-Factor Authentication',
     'home.new-password' => 'New Password',

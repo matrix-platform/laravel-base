@@ -44,7 +44,7 @@ class WidgetController extends CrudController {
 |---|---|
 | **前台登入端點** | 套件出貨 `member-api` / `vendor-api` middleware 與 `AuthToken::issue()`,**但沒有任何前台登入 controller**。前台的登入流程、驗證碼策略、密碼規則由宿主決定 |
 | **API 文件產生器** | 不出貨 Swagger / OpenAPI。端點是 `#[Action]` 反射掛載的,要文件請從 attribute 反射產生,不要掃註解 |
-| **排程註冊** | 套件不呼叫 `Schedule::command()`。`matrix:prune-tokens` 與 `messages:dispatch` 都由宿主自己排(見[註冊排程](#8-註冊排程如果要用訊息或-token-清理)) |
+| **排程註冊** | 套件不呼叫 `Schedule::command()`。`matrix:prune-tokens`、`matrix:prune-exports` 與 `messages:dispatch` 都由宿主自己排(見[註冊排程](#8-註冊排程如果要用訊息token-清理或大量匯出)) |
 | **cache / queue driver 的選擇** | 套件用 `Cache` 與 `Queue` 門面,不指定 driver。驗證碼要跨請求共用的 cache,訊息派送要每條 queue 恰好一個 worker（見[派送與 worker](#派送與-worker)） |
 | **以匯入更新既有資料** | 匯入只做新增,每一列建一筆新資料;不以 id 或唯一鍵比對後更新(見[匯入](#匯入)) |
 | **檔案清理** | `base_file` 與磁碟上的檔案永遠不會被自動刪除,去重讓一筆記錄可能被多處引用,套件答不出「誰可以刪」 |
@@ -120,6 +120,12 @@ return [
     'directory-permission' => null,
 
     'drive-disk' => 'local',
+
+    'export-disk' => 'local',
+
+    'export-retention-days' => 7,
+
+    'export-sync-limit' => 10000,
 
     'file-private-disk' => 'local',
 
@@ -259,11 +265,12 @@ curl -X POST http://localhost/admin/auth/login \
 
 **驗證:** 拿到 token。用它打 `POST admin/auth/profile` 應該回傳選單樹與個人資料。
 
-### 8. 註冊排程(如果要用訊息或 token 清理)
+### 8. 註冊排程(如果要用訊息、token 清理或大量匯出)
 
 套件不註冊排程。在你的 `routes/console.php`:
 
 ```php
+Schedule::command('matrix:prune-exports')->daily()->withoutOverlapping();
 Schedule::command('matrix:prune-tokens')->daily()->withoutOverlapping();
 Schedule::command('messages:dispatch')->everyMinute()->withoutOverlapping();
 ```
@@ -293,15 +300,15 @@ worker 會睡掉供應商的 `interval` 來節流,所以 `--timeout` 與 connect
 { "success": false, "code": 422, "error": "validation-failed", "message": "...", "fields": { "username": ["required"] } }
 ```
 
-這不是風格偏好:客戶端的防火牆會擋掉非 200 的回應。`error` 欄位就是 i18n key,`message` 是後端已經翻好的字串 —— 前端可以直接顯示 `message`,也可以拿 `error` 自己對照。**例外是兩個檔案串流的 GET 端點:`GET api/files/{path}` 與 `GET admin/drive/{id}/download`**——它們要直接當 `<img src>`、下載連結或瀏覽器重定向目標用,錯誤時回真正的 HTTP 狀態碼(狀態碼就是 `error()` 的數字代碼,body 為空),不走信封(見「端點」表)。
+這不是風格偏好:客戶端的防火牆會擋掉非 200 的回應。`error` 欄位就是 i18n key,`message` 是後端已經翻好的字串 —— 前端可以直接顯示 `message`,也可以拿 `error` 自己對照。**例外是三個檔案串流的 GET 端點:`GET api/files/{path}`、`GET admin/drive/{id}/download` 與 `GET admin/user/exports/{id}/download`**——它們要直接當 `<img src>`、下載連結或瀏覽器重定向目標用,錯誤時回真正的 HTTP 狀態碼(狀態碼就是 `error()` 的數字代碼,body 為空),不走信封(見「端點」表)。
 
-**信封的範圍是套件的三個路由前綴。** `admin/`、`api/` 與 `vendor/` 底下打不到的路徑、用錯方法的請求,都會回信封格式的 404,**`GET api/files/{path}` 與 `GET admin/drive/{id}/download` 除外**——它們是刻意不信封化的檔案串流端點。**這三個前綴之外的請求不受影響** —— 你自己的網頁 404 還是 Laravel 原本的樣子。
+**信封的範圍是套件的三個路由前綴。** `admin/`、`api/` 與 `vendor/` 底下打不到的路徑、用錯方法的請求,都會回信封格式的 404,**`GET api/files/{path}`、`GET admin/drive/{id}/download` 與 `GET admin/user/exports/{id}/download` 除外**——它們是刻意不信封化的檔案串流端點。**這三個前綴之外的請求不受影響** —— 你自己的網頁 404 還是 Laravel 原本的樣子。
 
 代價要知道:因為兜底路由吃下所有方法,**「方法用錯」不再回 405,而是回 404 信封**。前端分不出「網址拼錯」與「方法用錯」。
 
 ### 2. 全部端點都是 POST
 
-除了 `GET api/files/{path}`(公開檔案讀取)與 `GET admin/drive/{id}/download`(雲端硬碟下載)之外,其餘沒有一個 GET(詳見「端點」表)。讀取(清單、詳情)也是 POST。用 GET 打其他端點會拿到 404 信封。
+除了 `GET api/files/{path}`(公開檔案讀取)、`GET admin/drive/{id}/download`(雲端硬碟下載)與 `GET admin/user/exports/{id}/download`(大量匯出的檔案)之外,其餘沒有一個 GET(詳見「端點」表)。讀取(清單、詳情)也是 POST。用 GET 打其他端點會拿到 404 信封。
 
 ### 3. 身分、middleware,以及順序
 
@@ -630,6 +637,16 @@ closure 拿到的 `$filter` 是前端送來的條件,`op` 已確認在宣告的 
 **要調整「編輯欄位」這一半,覆寫 `optionals()`。** 它預設回傳編輯欄位,清單與匯出的欄位池都從它來,例如改掛列表用的選項來源(`['name' => 'staff_id', 'options' => …]`)或補進稽核欄位:`return [...parent::optionals(), 'update_time'];`。稽核欄位(`Definitions::auditings()`)雖然帶 `section: 'other'`,由 `optionals()` 明確放入時仍會進欄位池(`default` 為 `false`,使用者自行勾選才顯示);其他有區塊的欄位照舊排除。這個例外**只認本表的稽核欄位**:經由關聯取值的(例如 `order_create_time=order.create_time`)一樣帶區塊而被排除,要顯示就放進 `$lists`(清單欄位一律保留,但會預設顯示)。`creator_id` / `updater_id` 放進來只會是裸 ID,要顯示帳號請用 `creator=creator.username`。
 
 **匯出沿用同一個欄位池。** 篩選與排序只接受欄位池裡的欄位;只出現在 `$exports` 的欄位只輸出、不能篩選或排序(否則 `$exports` 列了 `$hidden` 欄位時,可以用篩選或排序推出值)。查詢只 select 輸出欄位與實際用到的篩選、排序欄位,所以 `cell()` 回呼拿到的那一列也只有這些欄位。輸出欄位:有宣告 `$exports` 就用 `$exports`;否則請求帶了 `columns: [...]` 且與欄位池有交集,就輸出交集、順序照請求(前端傳目前畫面上顯示的欄位);否則輸出清單欄位,順序照清單欄位。
+
+#### 大量匯出
+
+符合條件的列數超過 `matrix.export-sync-limit`(預設 10,000)時,`{prefix}/export` 不直接回資料,而是建立一筆 `base_export`、排一個 `ExportJob`,回 `{ queued: true, id, title }`:
+
+- **背景工作以發出請求的人執行**:還原帳號與當時的目前單位(`Matrix-Unit`)後,重新向該資源的 controller 取 `onExport()` 設定好的 `ExportService`,所以 `visibility()`、model 的 global scope、`cell()` 與欄位設定都和直接匯出一樣。資源後來被拿掉、使用者失去那個單位的權限,工作會標為失敗。
+- **記憶體固定**:用 PostgreSQL 的伺服器端游標每次取 2,000 列(Laravel 的 `cursor()` 在 pdo_pgsql 會先把整個結果讀進記憶體);關鍵字查詢欄位的名稱每批查一次。直接匯出也走同一條路。
+- **檔案**:以 openspout 串流寫成 xlsx,所有值都寫成文字(條碼開頭的 0、長數字原樣保留,`=` 開頭的值不會變成公式);超過 1,048,575 列時接著開新工作表(`Data 2`、`Data 3`…),每張都有表頭。寫完放到 `matrix.export-disk` 的 `exports/{id}.xlsx`。
+- **「我的匯出」**:`POST admin/user/exports` 列出自己在保留期限(`matrix.export-retention-days`)內的匯出(`id`、`title`、`status`:`queued` / `running` / `done` / `failed`、`row_count`、`create_time`);`GET admin/user/exports/{id}/download` 只下載自己的、已完成的那一筆,其餘一律 404(不走信封)。
+- **宿主要做的**:佇列 worker 要在跑(用預設的連線與佇列);排程每天跑 `matrix:prune-exports`(見[註冊排程](#8-註冊排程如果要用訊息token-清理或大量匯出))。
 
 **清單畫面不顯示、但 guard 或虛擬欄位要用的原始欄位,列在 `$selects`。** 查詢只 select 輸出欄位與篩選、排序用到的欄位,其他欄位在 guard 拿到的那一列裡不存在(`getAttribute()` 是 `null`)。`protected array $selects = ['ip'];` 會讓清單與匯出都把這幾個本表欄位補進 select;沒有列進去的話,靠它算出來的虛擬欄位會是空的。
 
@@ -1112,7 +1129,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 
 ### 端點
 
-除了 `GET api/files/{path}`(公開檔案讀取,見下方說明)與 `GET admin/drive/{id}/download` 之外,其餘全部是 `POST`。路徑省略前綴（`admin`、`api` 與 `vendor` 分別來自 `matrix.admin-api-prefix`、`matrix.api-prefix` 與 `matrix.vendor-api-prefix`）。
+除了 `GET api/files/{path}`(公開檔案讀取,見下方說明)、`GET admin/drive/{id}/download` 與 `GET admin/user/exports/{id}/download` 之外,其餘全部是 `POST`。路徑省略前綴（`admin`、`api` 與 `vendor` 分別來自 `matrix.admin-api-prefix`、`matrix.api-prefix` 與 `matrix.vendor-api-prefix`）。
 
 `POST encryption-key` 是唯一**不在任何前綴底下**的端點:三組 API 共用同一個金鑰圈,而它是拿公鑰的地方,所以它不能落在任何一組的加密範圍裡——沒有公鑰就沒有信封,拿公鑰的請求自己不可能是信封。它同時也宣告了 `#[Action(encrypted: false)]`,所以「它是明文」是寫下來的事實,不是靠它剛好落在所有前綴之外推論出來的。
 
@@ -1229,6 +1246,8 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/user/{user_id}/unit/{id}/update` | 授權(`matrix.units` 開啟時才有) |
 | POST | `admin/user/{user_id}/unit/delete` | 授權(`matrix.units` 開啟時才有) |
 | POST | `admin/user/delete` | 授權 |
+| POST | `admin/user/exports` | 登入 |
+| GET\|HEAD | `admin/user/exports/{id}/download` | 登入 |
 | POST | `admin/user/preference/get` | 登入 |
 | POST | `admin/user/preference/save` | 登入 |
 | POST | `admin/user/preference/settings` | 登入 |
@@ -1342,6 +1361,9 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `matrix.datetime-format` | `'Y-m-d H:i:s'` | 日期時間顯示格式 |
 | `matrix.directory-permission` | `null` | 上傳與縮圖自動建立目錄時,對新建的每一層 `chmod` 的權限(例如 `0777`)。`null` = 不處理,權限由 umask 決定(通常 `0755`,只有建立者能寫)。command(例如 seeder 匯入檔案)與 web server 用不同帳號執行時,先建立當月目錄的一方會讓另一方寫不進去,要設這個值;已存在的目錄不會變更 |
 | `matrix.drive-disk` | `'local'` | 雲端硬碟實體檔案的 disk,獨立於 `file-*-disk`。local 或 s3 driver 皆可(見下方「非 local disk」) |
+| `matrix.export-disk` | `'local'` | 大量匯出產生的 xlsx 放哪個 disk。local 或 s3 driver 皆可 |
+| `matrix.export-retention-days` | `7` | 大量匯出的紀錄與檔案保留幾天;過了就不在「我的匯出」出現,`matrix:prune-exports` 會刪掉 |
+| `matrix.export-sync-limit` | `10000` | 匯出超過這個列數就改排背景工作(見[大量匯出](#大量匯出)) |
 | `matrix.file-private-disk` | `'local'` | 非公開檔案的 disk。local 或 s3 driver 皆可 |
 | `matrix.file-public-disk` | `'public'` | 公開檔案的 disk。local 或 s3 driver 皆可 |
 | `matrix.geolocation-disk` | `'local'` | IP2Location .BIN 檔所在的 disk。**必須是 local driver**:函式庫以檔案 IO 隨機讀取,不是 local 時回 `unsupported-disk-driver` |
@@ -1481,6 +1503,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `matrix:clear-resource-cache` | 清掉所有已快取的 cfg/i18n/menu/style 資源 bundle defaults 與 DB override 快取(`matrix.resource-cache-store`)。部署後改了資源檔案卻沒生效,先跑這個 |
 | `matrix:make-crud` | 傳入資料表名稱(`{table}`),從已存在的資料表反向產生 Model、Declaration、Controller 草稿與 `resources/i18n/{locale}/model/{table}.php`(欄位清單、型別、translatable 欄位由 `information_schema` 內省,`unique` 由 `pg_index` 判斷(unique 約束與 unique index 都算;partial、運算式索引只提醒不套用);NOT NULL 的欄位一律加 `required: true`,`--parent` 外鍵除外)。不存在才寫入,`--force` 才覆寫既有檔案,`--dry-run` 只印出全部內容不寫入;路由(`routes/*.php`)、選單(`resources/menu/*.php`)與選單標題(`resources/i18n/{locale}/menu/*.php`)只印出建議片段供人工貼上,不會自動改寫這幾份共用陣列檔。**只有 `--parent` 指定的那個關聯會被轉成 `belongsTo()` 並在清單頁享有 `joined()` 智慧轉換,其餘一般外鍵欄位清單頁仍顯示裸 ID**;複合(多欄位)`unique`/`FOREIGN KEY` 約束不自動處理;只支援 `public` schema 的 PostgreSQL。**欄位若在資料庫設有 `COMMENT`,該註解會直接作為應用程式預設語系(`app()->getLocale()`)的欄位標題,其餘語系不翻譯**,一律退回 `TODO: {欄位}`,並在警示清單附上註解原文供人工翻譯;沒有 `COMMENT` 的欄位各語系都是 `TODO: {欄位}` |
 | `matrix:passwd` | 重設既有後台帳號的密碼,帳號不存在時失敗(不會建帳號) |
+| `matrix:prune-exports` | 刪掉超過 `matrix.export-retention-days` 的大量匯出紀錄與檔案 |
 | `matrix:prune-tokens` | 刪掉已經不能用來認證的 token,`--limit` 控制每批筆數（預設 1000） |
 | `matrix:rotate-encryption-key` | 產生新的 API 加密金鑰並把舊的標記為 `expire_time = now + grace`(`--grace` 秒數,預設 `encryption.grace-period`);同時刪除已經過完寬限期的舊金鑰。**任何一組前綴的加密開關是開的,上線之前就必須先跑過一次**——金鑰圈是空的時候,bootstrap 端點只會回 `encryption-unavailable` |
 | `matrix:sync-translatable` | 掃描所有套件、所有 Model 的 translatable 欄位,幫缺少目前設定語言的欄位補上實體欄位（皆為 nullable,不回填）。型別照既有語系欄位;既有語系欄位有單欄 `unique` 時,新欄位也會加上(`{表}_{欄位}_unique`),其他約束不複製 |
@@ -1574,6 +1597,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 |---|---|
 | `base_auth_token` | 各身分的登入 token |
 | `base_city` | 縣市 |
+| `base_export` | 大量匯出的紀錄:誰、哪個資源、當時的篩選與目前單位、狀態、列數與檔案位置 |
 | `base_city_area` | 行政區 |
 | `base_drive_node` | 雲端硬碟節點(資料夾與檔案共用同一張表);root、home 與帳號每個群組各一個的固定區域(`admin/drive/groups` 依群組 id 排序列出),軟刪除、無永久刪除 |
 | `base_encryption_key` | API 傳輸加密的金鑰圈(EC P-256;私鑰以 `APP_KEY` 加密存放),`expire_time` 是輪替後的寬限期終點 |
@@ -1653,7 +1677,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 
 **刪除**:`{"id": [1, 2, 3]}`,任一筆不存在整批失敗（`data-not-found`）。
 
-**匯出**（`admin/widget/export`）:與清單相同的 `filters` / `sort`,可另帶 `{"id": [1, 2, 3]}` 只匯出這些列 —— 與篩選取交集、照 `sort` 排序,不存在或範圍外的 id 直接略過（不回 `data-not-found`）;不帶或空陣列 = 全部。
+**匯出**（`admin/widget/export`）:與清單相同的 `filters` / `sort`,可另帶 `{"id": [1, 2, 3]}` 只匯出這些列 —— 與篩選取交集、照 `sort` 排序,不存在或範圍外的 id 直接略過（不回 `data-not-found`）;不帶或空陣列 = 全部。符合的列數超過 `matrix.export-sync-limit` 時改回 `{ queued: true, id, title }`,檔案由背景工作產生,到 `admin/user/exports` 查狀態、`GET admin/user/exports/{id}/download` 下載(見[大量匯出](#大量匯出))。
 
 **匯入範本**（`admin/widget/import/template`）:回 `{ title, columns, rows: [] }`,與匯出同形;`columns[]` 另帶 `required` 與 `options`(該欄可反查的選項標題清單,沒有選項或有 `lookup()` 的欄位為 `null`),前端據此產範本、做下拉選單、把表頭對回欄位名。
 
@@ -1996,7 +2020,7 @@ php artisan matrix:clear-resource-cache
 
 | 事實 | 影響 |
 |---|---|
-| **匯出會把整張表（套完篩選後）載進記憶體** | 沒有任何上限。大表要匯出請自己做背景任務 |
+| **同步匯出會把所有列組成一個回應** | 列數超過 `matrix.export-sync-limit` 才改走背景工作(見[大量匯出](#大量匯出));門檻內的匯出仍是一次回應整份資料,門檻不要調得太大 |
 | **清單的 `size` 沒有上限,`page` 或 `size` 給 0 以下就一次回整張表（套完篩選後）** | 有該資源 `query` 權限的人本來就翻得到全部資料,所以不是越權,而是一次載入整張表的記憶體與時間成本。大表要擋就靠權限控管或反向代理的逾時;前端的頁數選項只有 10 / 20 / 50 / 100 |
 | **縮圖在第一次請求時同步產生**(`api/files/{path}?size=…` 匿名可打、`admin/drive/{id}/download?size=…`) | 每個檔案、每個 `matrix.thumbnail-sizes` 尺寸只產生一次,之後直接回已存在的縮圖,所以匿名者能觸發的解碼次數上限是「圖檔數 × 尺寸數」。但那一次要在請求裡用 GD 解碼原圖:原圖越大越慢、越吃記憶體(`file.max-size` 出貨不限,超大圖可能讓那個請求記憶體不足而 500),同一張圖同時被第一次請求時也會各解一次。大圖多的站台請限制 `file.max-size`(只管 `admin/file/upload`;雲端硬碟上傳不受它限制,要擋就在 `DriveService::upload()` 前自己檢查),或在上傳後自己預先打一次各尺寸 |
 | **匯入整批在一個請求、一個交易內處理** | 沒有筆數上限,實際上限由 `post_max_size` 與請求逾時決定 |

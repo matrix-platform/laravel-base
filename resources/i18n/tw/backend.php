@@ -138,6 +138,15 @@ return [
 
     'export.locale-column' => ':title (:locale)',
 
+    'exports.download' => '下載',
+    'exports.empty' => '目前沒有匯出',
+    'exports.queued' => '已開始匯出, 完成後到「我的匯出」下載',
+    'exports.rows' => '{count} 列',
+    'exports.status-done' => '完成',
+    'exports.status-failed' => '失敗',
+    'exports.status-queued' => '排隊中',
+    'exports.status-running' => '匯出中',
+
     'fileChoose' => '選擇檔案, 或把檔案拖到這裡',
     'fileDownload' => '下載',
     'fileDrag' => '調整順序',
@@ -165,6 +174,7 @@ return [
     'home.change-password' => '變更密碼',
     'home.confirm-password' => '確認新密碼',
     'home.current-password' => '目前密碼',
+    'home.exports' => '我的匯出',
     'home.logout' => '登出',
     'home.mfa' => '雙因子驗證',
     'home.new-password' => '新密碼',

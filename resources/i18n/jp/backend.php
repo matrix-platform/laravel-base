@@ -138,6 +138,15 @@ return [
 
     'export.locale-column' => ':title (:locale)',
 
+    'exports.download' => 'ダウンロード',
+    'exports.empty' => 'エクスポートはまだありません',
+    'exports.queued' => 'エクスポートを開始しました。完了したら「マイエクスポート」からダウンロードしてください',
+    'exports.rows' => '{count} 行',
+    'exports.status-done' => '完了',
+    'exports.status-failed' => '失敗',
+    'exports.status-queued' => '待機中',
+    'exports.status-running' => 'エクスポート中',
+
     'fileChoose' => 'ファイルを選択、またはここにドラッグ',
     'fileDownload' => 'ダウンロード',
     'fileDrag' => 'ドラッグで並び替え',
@@ -165,6 +174,7 @@ return [
     'home.change-password' => 'パスワード変更',
     'home.confirm-password' => '新しいパスワード(確認)',
     'home.current-password' => '現在のパスワード',
+    'home.exports' => 'マイエクスポート',
     'home.logout' => 'ログアウト',
     'home.mfa' => '二段階認証',
     'home.new-password' => '新しいパスワード',
