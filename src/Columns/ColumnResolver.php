@@ -10,6 +10,7 @@ use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Options\BundleOptions;
 use MatrixPlatform\Columns\Options\OptionProvider;
 use MatrixPlatform\Columns\Options\RelationOptions;
+use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Syntax\ParsedColumn;
 use MatrixPlatform\Support\Menus;
 use MatrixPlatform\Support\MetadataRegistry;
@@ -258,7 +259,11 @@ class ColumnResolver {
             return $declared;
         }
 
-        return $options === null ? Presentation::Plain : Presentation::Select;
+        if ($options === null) {
+            return Presentation::Plain;
+        }
+
+        return $options instanceof SearchableOptions ? Presentation::Lookup : Presentation::Select;
     }
 
     private function sortable(ParsedColumn $column, ColumnType $type, Presentation|string $presentation, bool $virtual): bool {

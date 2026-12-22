@@ -9,6 +9,7 @@ enum Presentation: string {
     case DriveFile = 'drive-file';
     case DriveImage = 'drive-image';
     case Hidden = 'hidden';
+    case Lookup = 'lookup';
     case MultiSelect = 'multi-select';
     case Password = 'password';
     case Plain = 'plain';

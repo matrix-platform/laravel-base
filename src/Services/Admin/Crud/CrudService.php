@@ -16,6 +16,8 @@ use MatrixPlatform\Columns\ColumnResolver;
 use MatrixPlatform\Columns\ColumnType;
 use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Declarations\Definitions;
+use MatrixPlatform\Columns\Options\Option;
+use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Presentation;
 use MatrixPlatform\Columns\Query\Filtering;
 use MatrixPlatform\Columns\Query\QueryPlan;
@@ -473,7 +475,7 @@ abstract class CrudService {
             'hint' => $column->hint,
             'locked' => $column->locked,
             'op' => $column->op,
-            'options' => $column->options?->options($record),
+            'options' => $this->choices($column, $record),
             'path' => $column->path === null || app(AdminPermission::class)->linkable($column->path) ? $column->path : null,
             'placeholder' => $column->placeholder,
             'props' => $column->props,
@@ -717,7 +719,17 @@ abstract class CrudService {
     protected function validated(Form $form, mixed $input, int|string|null $ignoreId = null): array {
         $values = is_array($input) ? $input : [];
 
-        return Validator::make($values, $this->rules($form, $ignoreId))->validate();
+        $validated = Validator::make($values, $this->rules($form, $ignoreId))->validate();
+
+        foreach ($form->columns as $column) {
+            $value = array_get_value($validated, $column->name);
+
+            if ($column->options instanceof SearchableOptions && $this->writable($column) && (is_int($value) || is_string($value)) && $column->options->find([$value], true) === []) {
+                invalid($column->name, 'in');
+            }
+        }
+
+        return $validated;
     }
 
     protected function writable(Column $column): bool {
@@ -778,6 +790,21 @@ abstract class CrudService {
 
     private function auditing(Column $column): bool {
         return $this->rooted($column) && array_key_exists(strval($column->expression->field), Definitions::auditings());
+    }
+
+    /**
+     * @return list<Option>|null
+     */
+    private function choices(Column $column, ?Model $record): ?array {
+        $options = $column->options;
+
+        if (!$options instanceof SearchableOptions) {
+            return $options?->options($record);
+        }
+
+        $value = $record?->getAttribute($column->name);
+
+        return is_int($value) || is_string($value) ? $options->find([$value], true) : [];
     }
 
     private function declared(ParsedColumn $parsed, Column $column): bool {

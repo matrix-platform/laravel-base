@@ -732,6 +732,22 @@ $guard = function (Model $model): void {
 
 掛在 `onInsert()` 與 `onUpdate()`(有匯入、複製就一併掛)。資料庫另外建複合唯一索引當最後防線——只靠索引的話,撞到時回的是 500 `server-error`,不是欄位錯誤。
 
+#### 大表的選取欄位(關鍵字查詢)
+
+被參照的表很大(料品、客戶)時,不要讓 `_id` 欄位自動掛 `RelationOptions` 把整張表放進回應,改在 Definition 給 `LookupOptions`,指定被參照的 model 與要比對的欄位:
+
+```php
+'item_id' => Definition::integer(options: new LookupOptions(Item::class, ['code', 'name'])),
+```
+
+- **回應**:欄位的 `presentation` 是 `lookup`;`options` 只帶目前的值(新增頁與清單篩選是空陣列,編輯頁是已選的那一筆,含已軟刪除的),標題取被參照 model 的 metadata `title`。
+- **搜尋**:前端打 `admin/lookup/query`,body 是 `{ prefix, name, keyword }`(`prefix` 是資源的路由前綴,`name` 是欄位名稱),回應是選項清單(與 `options` 同構),預設最多 20 筆(建構子第三個參數),依比對欄位排序。比對是不分大小寫的部分比對(`ilike`,`%`、`_` 當一般字元);被參照 model 有上下架欄位時只找上架中的;空白關鍵字回傳排序最前面的幾筆。
+- **權限**:借用該資源的選單授權,有 `query`、`insert` 或 `update` 任一個就能搜尋;沒有就 403。欄位必須是該 model 的 Definition 宣告、而且選項來源是 `SearchableOptions`,否則 422 `name: in`。
+- **範圍**:查詢一律經過被參照 model 的 `query()`,它的 global scope(例如站台的公司範圍)照樣套用。存檔時另外檢查送來的值找得到(已軟刪除的也算),找不到回 422 `in`,所以不能用竄改的請求指到範圍外的資料。
+- **匯入、匯出、異動紀錄**:都不讀整張表。匯入以標題完全比對查 id(查不到或同名兩筆以上 → `in`),範本不帶下拉選單;匯出每遇到一個新的 id 查一次名稱(同一個 id 只查一次);異動紀錄只查這一頁出現過的 id。
+
+要自訂比對方式(例如再比對條碼表)就實作 `SearchableOptions`:`search()`、`find()`(依 id,`$trashed` 為 `true` 時含軟刪除)、`titled()`(依標題完全比對),`options()` 回空陣列即可。
+
 #### 匯入
 
 前端讀 xlsx、送 JSON(後端不碰檔案格式),每一列建一筆新資料,走與新增相同的驗證、`assign`、guard、`save`。全部列處理完才回應;任一列有錯就整批退回,回應列出每一列的列號與出錯欄位(見[給前端](#請求形狀))。
@@ -1134,6 +1150,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/drive/{id}/delete` | 登入 |
 | POST | `admin/drive/trashed` | 登入 |
 | POST | `admin/drive/{id}/restore` | 登入 |
+| POST | `admin/lookup/query` | 登入 |
 | POST | `admin/manipulation-log/query` | 登入 |
 | POST | `admin/schedule/toggle` | 登入 |
 | POST | `admin/city` | 授權 |
@@ -1656,7 +1673,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 清單回應含 `columns`（欄位描述）、`rows`、`pagination`、`actions`、`title`、麵包屑等。`columns[]` 每一項的三個維度要分開讀:
 
 - `type` 是**資料型別**（`text` / `integer` / `float` / `boolean` / `date` / `datetime` / `json`）—— 決定驗證與比較。
-- `presentation` 是**呈現方式**（`plain` / `hidden` / `select` / `multi-select` / `password` / `count` / `switch` / `drive-file` / `drive-image`;另有 `composite`,但它在表單被拆成子欄位、不進清單欄位池,前端不會收到）—— 決定畫面怎麼畫。宣告時給的字串若不是 `Presentation` enum 的值,會**原樣送給前端**,那是自訂呈現方式的出口。
+- `presentation` 是**呈現方式**（`plain` / `hidden` / `select` / `lookup` / `multi-select` / `password` / `count` / `switch` / `drive-file` / `drive-image`;另有 `composite`,但它在表單被拆成子欄位、不進清單欄位池,前端不會收到）—— 決定畫面怎麼畫。宣告時給的字串若不是 `Presentation` enum 的值,會**原樣送給前端**,那是自訂呈現方式的出口。
 - `writable` 是**這一欄送回來會不會被寫入**。
 
 一個「有選項的整數欄位」是 `type: integer` + `presentation: select`,三個維度都完整。
@@ -1938,7 +1955,7 @@ parameters:
 | **偏好資料(`*/preference/save`)沒有大小上限**:沒宣告的鍵照原樣存進 `base_preference.data`,不限鍵名與長度;`merge` 可以分多次請求累積,`post_max_size` 只擋單次請求。user、member、vendor 登入就能寫自己的那一筆 | 受影響的是那個身分自己(CRUD 每頁都讀整份偏好)與資料庫空間。要限制就 `$app->bind(PreferenceService::class, 子類別)`,覆寫 `save()` 先檢查合併後的大小再呼叫 `parent::save()` |
 | **圖片／檔案欄位(`DriveImage` / `DriveFile`)裡沒帶 `id` 的項目,後端原樣存入,不驗證** | 帶 `id` 的項目(剛從雲端硬碟選的)會查節點、檢查雲端硬碟權限、由後端產生 `path` 等資訊;沒帶 `id` 的是既有的值或 `admin/file/upload` 直接上傳的結果,`path`、`name`、`mime_type` 等照前端送來的存。有寫入權限的人因此能寫進不存在的 `path`(前台破圖)或偽造顯示用的資訊,但拿不到原本看不到的檔案——`api/files/{path}` 只服務公開檔與已被引用過的雲端硬碟檔 |
 | **`drive/*` 沒有選單節點,只掛 `user-api`**(比照 `admin/auth/passwd`、`admin/file/*`)——任何登入的後台 User 都能呼叫,不需要選單授權 | 節點層級的 owner/群組存取完全交給 `DrivePermissionService` 這一層把關,不是靠選單權限 |
-| **`manipulation-log/query`、`schedule/toggle` 同樣沒有專屬選單節點、只掛 `user-api`**,但跟上面兩列不同——這兩支端點呼叫時會依請求帶的 `prefix` 找出目標資料實際所屬的既有選單節點,動態呼叫 `AdminPermission::permits()` 檢查 `query`/`update` 權限,行為上等同「借用」該資料原本的選單授權,不是完全不設防 | `prefix` 必須是某個已掛載 `ActionRoutes::mount()` 的 CRUD 資源的路由前綴(如 `group`);對應不到就回 `unsupported-model`,對應得到但沒權限一律 403。`manipulation-log/query` 與 `schedule/toggle` 找資料時都經過該資源 controller 的 `scopedQuery()`(含 `visibility()` 與遞迴模型的根／子規則,見[資料可見範圍](#資料可見範圍)),範圍外回 404 `data-not-found`,所以 `schedule/toggle` 改不到看不到的帳號,也分辨不出帳號存不存在。`manipulation-log/query` 判斷時保留 model 自己的 global scope(例如站台的公司、門市範圍),只放寬軟刪除,所以範圍外的資料一律 404、軟刪除的資料照樣查得到歷程;查**已硬刪除**的資料時查不到列,改問 controller 的 `historyVisible(int $id)`:預設一律 `true`,`UserController` 依帳號階層判斷(Admin 查不到 Root、Regular 只查得到 Regular);判斷只拿得到 id,所以 `visibility()` 有範圍限制時也要一併覆寫它;稽核紀錄是依**資料表**存的,多個 model 共用同一張表時,也要在這裡排除不屬於自己的 id |
+| **`manipulation-log/query`、`schedule/toggle`、`lookup/query` 同樣沒有專屬選單節點、只掛 `user-api`**,但跟上面兩列不同——這幾支端點呼叫時會依請求帶的 `prefix` 找出目標資料實際所屬的既有選單節點,動態呼叫 `AdminPermission::permits()` 檢查 `query`/`update` 權限,行為上等同「借用」該資料原本的選單授權,不是完全不設防 | `prefix` 必須是某個已掛載 `ActionRoutes::mount()` 的 CRUD 資源的路由前綴(如 `group`);對應不到就回 `unsupported-model`,對應得到但沒權限一律 403。`lookup/query` 有 `query`、`insert`、`update` 任一個權限就能用(見[大表的選取欄位](#大表的選取欄位關鍵字查詢))。`manipulation-log/query` 與 `schedule/toggle` 找資料時都經過該資源 controller 的 `scopedQuery()`(含 `visibility()` 與遞迴模型的根／子規則,見[資料可見範圍](#資料可見範圍)),範圍外回 404 `data-not-found`,所以 `schedule/toggle` 改不到看不到的帳號,也分辨不出帳號存不存在。`manipulation-log/query` 判斷時保留 model 自己的 global scope(例如站台的公司、門市範圍),只放寬軟刪除,所以範圍外的資料一律 404、軟刪除的資料照樣查得到歷程;查**已硬刪除**的資料時查不到列,改問 controller 的 `historyVisible(int $id)`:預設一律 `true`,`UserController` 依帳號階層判斷(Admin 查不到 Root、Regular 只查得到 Regular);判斷只拿得到 id,所以 `visibility()` 有範圍限制時也要一併覆寫它;稽核紀錄是依**資料表**存的,多個 model 共用同一張表時,也要在這裡排除不屬於自己的 id |
 | **`manipulation-log/query` 的回應帶一份 `options`**(欄位名 → 選項清單,與 CRUD `columns[].options` 同構),而且**含已被軟刪除的關聯**,那些選項的 `deleted` 是 `true`;**只含這一頁紀錄的 `before` / `after` 實際出現的欄位與值**(樹狀選項保留通往該值的上層節點),本頁沒出現值的欄位不會出現在 `options` 裡 | 歷史紀錄裡存的是 id,要翻得出名字就不能像表單那樣把軟刪除的關聯濾掉。只回本頁用得到的值,是為了不讓回應隨關聯表大小線性成長。CRUD 自己的 `new` / `{id}` / 清單 / 匯出維持原樣(只給沒刪除的),不受影響 |
 | **`drive/{id}/delete` 只軟刪除目標本身,不遞迴子項目**;但被刪節點底下**沒被動到**的子孫會變成整體不可操作——`DrivePermissionService::allowed()` 往上爬錨點時遇到已軟刪除的祖先就直接判定沒有權限,**`User::ROOT` 也不例外** | 這是刻意的設計:不用遞迴刪除/還原,單純靠「祖先鏈斷在已軟刪除的節點」讓整個子樹自然變成不可操作;`restore()` 也只還原目標本身,把祖先救回來,子孫的可操作性就自動恢復。**但「看不看得到」是另一回事**——`drive/trashed` 跟 `drive/{id}/path` 用的是 `visible()`,爬的時候會穿過軟刪除的祖先繼續找,所以子孫依然會出現在垃圾桶列表、路徑依然查得到,只是在祖先還原之前 `restore()` 會報 `permission-denied` |
 | **欄位 DSL 是開發者輸入**,識別字會被插值進 SQL | 絕對不要把使用者輸入拼進 `$lists` / `$updates` |
@@ -1983,7 +2000,7 @@ php artisan matrix:clear-resource-cache
 | **清單的 `size` 沒有上限,`page` 或 `size` 給 0 以下就一次回整張表（套完篩選後）** | 有該資源 `query` 權限的人本來就翻得到全部資料,所以不是越權,而是一次載入整張表的記憶體與時間成本。大表要擋就靠權限控管或反向代理的逾時;前端的頁數選項只有 10 / 20 / 50 / 100 |
 | **縮圖在第一次請求時同步產生**(`api/files/{path}?size=…` 匿名可打、`admin/drive/{id}/download?size=…`) | 每個檔案、每個 `matrix.thumbnail-sizes` 尺寸只產生一次,之後直接回已存在的縮圖,所以匿名者能觸發的解碼次數上限是「圖檔數 × 尺寸數」。但那一次要在請求裡用 GD 解碼原圖:原圖越大越慢、越吃記憶體(`file.max-size` 出貨不限,超大圖可能讓那個請求記憶體不足而 500),同一張圖同時被第一次請求時也會各解一次。大圖多的站台請限制 `file.max-size`(只管 `admin/file/upload`;雲端硬碟上傳不受它限制,要擋就在 `DriveService::upload()` 前自己檢查),或在上傳後自己預先打一次各尺寸 |
 | **匯入整批在一個請求、一個交易內處理** | 沒有筆數上限,實際上限由 `post_max_size` 與請求逾時決定 |
-| **`_id` 欄位的下拉選項成本與被參照資料表的列數成正比**:欄位名稱以 `_id` 結尾、model 上又有同名關聯時,沒給其他選項來源就自動掛 `RelationOptions`,清單、編輯頁、新增頁的回應都把整張被參照的表(連同它的父層)讀進來 | 被參照的表上千列時,那份選項就是整個回應的主要體積。避開的方法:外鍵設 `Presentation::Hidden`(清單與表單都不顯示,不讀選項;但同時明寫 `op` 讓它可篩選時仍會讀);或在欄位／Definition 明寫 `options`;清單要顯示名稱就改用關聯欄位(`member_name=member.name`),不要把外鍵本身列進清單。上架篩選只在被參照的 model 同時有 enable／disable 時才套用,沒有的話停用的資料也會出現在選項裡。自訂的 `OptionProvider` 在 `$trashed = true` 時(匯出、異動紀錄會這樣呼叫,要翻得出已刪除資料的名稱)也要維持原本的範圍,不要因為放寬已刪除的條件就順手拿掉範圍條件,否則會讀進整張表 |
+| **`_id` 欄位的下拉選項成本與被參照資料表的列數成正比**:欄位名稱以 `_id` 結尾、model 上又有同名關聯時,沒給其他選項來源就自動掛 `RelationOptions`,清單、編輯頁、新增頁的回應都把整張被參照的表(連同它的父層)讀進來 | 被參照的表上千列時,那份選項就是整個回應的主要體積。大表改用 `LookupOptions`(見[大表的選取欄位](#大表的選取欄位關鍵字查詢))。其他避開的方法:外鍵設 `Presentation::Hidden`(清單與表單都不顯示,不讀選項;但同時明寫 `op` 讓它可篩選時仍會讀);或在欄位／Definition 明寫 `options`;清單要顯示名稱就改用關聯欄位(`member_name=member.name`),不要把外鍵本身列進清單。上架篩選只在被參照的 model 同時有 enable／disable 時才套用,沒有的話停用的資料也會出現在選項裡。自訂的 `OptionProvider` 在 `$trashed = true` 時(匯出、異動紀錄會這樣呼叫,要翻得出已刪除資料的名稱)也要維持原本的範圍,不要因為放寬已刪除的條件就順手拿掉範圍條件,否則會讀進整張表 |
 | **`$sortable` 只該開在資料量有上限的資源上** | 拖曳排序會把整組載進來跑重排演算法 |
 | **排序與拖曳上下架(`sort/save`、`arrange/save`)讀取整組時不上鎖** | 兩人同時對同一組存檔,結果可能是兩次排序的混合(只改到其中一方的列留著那一方的值,ranking 可能重複),偶爾互相等待而死結、其中一方回 500。資料不會遺失,重新排一次即可 |
 | 重排用最長遞增子序列找錨點,tie-break 是次佳選擇 | 最壞情況會把「只改一列」變成「整組重編」 |

@@ -10,6 +10,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use MatrixPlatform\Columns\Column;
 use MatrixPlatform\Columns\Options\Option;
+use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Presentation;
 use MatrixPlatform\Columns\Query\Sorting;
 use MatrixPlatform\Support\ScheduleFilter;
@@ -40,6 +41,11 @@ class ExportService extends CrudService {
      * @var array<string, array<string, string>>
      */
     private array $options = [];
+
+    /**
+     * @var array<string, SearchableOptions>
+     */
+    private array $searchable = [];
 
     private bool $selectable = false;
 
@@ -159,6 +165,14 @@ class ExportService extends CrudService {
 
     private function label(mixed $value, string $name): string {
         $key = $this->text($value);
+        $searchable = array_get_value($this->searchable, $name);
+
+        if ($searchable instanceof SearchableOptions && !array_key_exists($key, $this->options[$name])) {
+            $found = $searchable->find([$key], true);
+
+            $this->options[$name][$key] = $found === [] ? $key : $found[0]->title;
+        }
+
         $map = array_get_value($this->options, $name);
         $title = is_array($map) ? array_get_value($map, $key) : null;
 
@@ -213,7 +227,10 @@ class ExportService extends CrudService {
      */
     private function rows(Builder $query, array $fields): array {
         foreach (array_column(array_column($fields, 'column'), null, 'name') as $name => $column) {
-            if ($column->options !== null) {
+            if ($column->options instanceof SearchableOptions) {
+                $this->options[$name] = [];
+                $this->searchable[$name] = $column->options;
+            } elseif ($column->options !== null) {
                 $titles = [];
 
                 foreach (Option::flatten($column->options->options($this->model, true)) as $option) {

@@ -18,17 +18,27 @@ class SharedModelResolver {
      * @return class-string<Model>
      */
     public function permit(string $prefix, string $tag): string {
+        return $this->permitAny($prefix, [$tag]);
+    }
+
+    /**
+     * @param list<string> $tags
+     * @return class-string<Model>
+     */
+    public function permitAny(string $prefix, array $tags): string {
         $class = $this->models->resolve($prefix);
 
         if ($class === null) {
             invalid('prefix', 'unsupported-model');
         }
 
-        if (!$this->registered($prefix, $tag) || !app(AdminPermission::class)->permits($prefix, $tag)) {
-            error('permission-denied', 403);
+        foreach ($tags as $tag) {
+            if ($this->registered($prefix, $tag) && app(AdminPermission::class)->permits($prefix, $tag)) {
+                return $class;
+            }
         }
 
-        return $class;
+        error('permission-denied', 403);
     }
 
     public function resolve(string $prefix, int $id, string $tag): Model {

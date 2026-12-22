@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use MatrixPlatform\Columns\Column;
 use MatrixPlatform\Columns\ColumnType;
 use MatrixPlatform\Columns\Options\Option;
+use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Presentation;
 use MatrixPlatform\Columns\Query\Filtering;
 use MatrixPlatform\Exceptions\ServiceException;
@@ -30,6 +31,16 @@ class ImportService extends CrudService {
      * @var array<string, array<string, list<int|string>>>
      */
     private array $options = [];
+
+    /**
+     * @var array<string, SearchableOptions>
+     */
+    private array $searchable = [];
+
+    /**
+     * @var array<string, array<string, list<int|string>>>
+     */
+    private array $titled = [];
 
     /**
      * @return array{count: int}
@@ -193,7 +204,9 @@ class ImportService extends CrudService {
         $narrowed = array_values(array_filter($scoped, $this->supported(...)));
 
         foreach ($narrowed as $column) {
-            if ($column->options !== null && !array_key_exists($column->name, $this->lookups)) {
+            if ($column->options instanceof SearchableOptions && !array_key_exists($column->name, $this->lookups)) {
+                $this->searchable[$column->name] = $column->options;
+            } elseif ($column->options !== null && !array_key_exists($column->name, $this->lookups)) {
                 $ids = [];
 
                 foreach (Option::flatten($column->options->options($this->model)) as $option) {
@@ -270,7 +283,13 @@ class ImportService extends CrudService {
             return $lookup($text, $row);
         }
 
-        $map = array_get_value($this->options, $column->name);
+        $searchable = array_get_value($this->searchable, $column->name);
+
+        if ($searchable instanceof SearchableOptions && !isset($this->titled[$column->name][$text])) {
+            $this->titled[$column->name][$text] = array_map(fn (Option $option): int|string => $option->id, $searchable->titled($text));
+        }
+
+        $map = $searchable instanceof SearchableOptions ? $this->titled[$column->name] : array_get_value($this->options, $column->name);
 
         if (is_array($map)) {
             $ids = array_get_value($map, $text);

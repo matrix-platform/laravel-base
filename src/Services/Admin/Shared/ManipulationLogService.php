@@ -8,6 +8,7 @@ use Illuminate\Support\Arr;
 use MatrixPlatform\Columns\ColumnResolver;
 use MatrixPlatform\Columns\Declarations\Definitions;
 use MatrixPlatform\Columns\Options\Option;
+use MatrixPlatform\Columns\Options\SearchableOptions;
 use MatrixPlatform\Columns\Syntax\ColumnParser;
 use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\Operator;
@@ -72,7 +73,12 @@ class ManipulationLogService {
             }
 
             $provider = $this->columns->resolve($parser->parse($name), $model)->options;
-            $pruned = $provider === null ? [] : $this->prune($provider->options(null, true, true), $recorded[$name]);
+
+            if ($provider instanceof SearchableOptions) {
+                $pruned = $provider->find(array_map(strval(...), array_keys($recorded[$name])), true);
+            } else {
+                $pruned = $provider === null ? [] : $this->prune($provider->options(null, true, true), $recorded[$name]);
+            }
 
             if ($pruned !== []) {
                 $options[$name] = $pruned;

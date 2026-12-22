@@ -14,6 +14,7 @@ use MatrixPlatform\Http\Controllers\Admin\GroupController;
 use MatrixPlatform\Http\Controllers\Admin\GroupUnitController;
 use MatrixPlatform\Http\Controllers\Admin\I18nController;
 use MatrixPlatform\Http\Controllers\Admin\I18nResourceController;
+use MatrixPlatform\Http\Controllers\Admin\LookupController;
 use MatrixPlatform\Http\Controllers\Admin\MailLogController;
 use MatrixPlatform\Http\Controllers\Admin\ManipulationLogController;
 use MatrixPlatform\Http\Controllers\Admin\MenuChildrenController;
@@ -60,6 +61,7 @@ Route::middleware(['locale-api', 'encrypted-api', 'envelope-api'])->group(functi
 
             ActionRoutes::mount('drive', DriveController::class);
             ActionRoutes::mount('file', FileController::class);
+            ActionRoutes::mount('lookup', LookupController::class);
             ActionRoutes::mount('manipulation-log', ManipulationLogController::class);
             ActionRoutes::mount('schedule', ScheduleController::class);
             ActionRoutes::mount('user/passkey', PasskeyController::class);
