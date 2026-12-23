@@ -154,6 +154,24 @@ class ExportQueueTest extends FeatureTestCase {
             ->assertJsonCount(3, 'data.rows');
     }
 
+    public function test_a_large_export_stays_synchronous_when_the_queue_is_off(): void {
+        Queue::fake();
+        config(['matrix.export-queue' => false, 'matrix.export-sync-limit' => 2]);
+
+        $this->keepsakes(3);
+
+        $user = User::query()->findOrFail(User::ROOT);
+
+        app()->forgetScopedInstances();
+
+        $this->withToken($user->createToken())
+            ->postJson('admin/keepsake/export')
+            ->assertJsonCount(3, 'data.rows');
+
+        $this->assertSame(0, Export::query()->count());
+        Queue::assertNothingPushed();
+    }
+
     public function test_the_job_writes_the_file_within_the_model_scope(): void {
         $this->keepsakes(2);
         Keepsake::forceCreate(['label' => 'hidden', 'ranking' => 9]);

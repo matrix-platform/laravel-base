@@ -373,7 +373,7 @@ class ExportService extends CrudService {
     }
 
     private function queueable(): bool {
-        return actor()->user() !== null && ActionRoutes::controller($this->prefix()) !== null;
+        return config('matrix.export-queue') === true && actor()->user() !== null && ActionRoutes::controller($this->prefix()) !== null;
     }
 
     /**

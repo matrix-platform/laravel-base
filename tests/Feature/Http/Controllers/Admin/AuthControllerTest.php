@@ -633,6 +633,14 @@ class AuthControllerTest extends FeatureTestCase {
         $this->assertIsInt($this->postJson('admin/auth/profile')->json('data.max_upload_size'));
     }
 
+    public function test_the_profile_reports_whether_exports_are_queued(): void {
+        $this->assertTrue($this->postJson('admin/auth/profile')->json('data.exports'));
+
+        config(['matrix.export-queue' => false]);
+
+        $this->assertFalse($this->postJson('admin/auth/profile')->json('data.exports'));
+    }
+
     public function test_the_profile_lists_the_groups_the_account_cannot_reach(): void {
         $this->useMenuFixtures('authority');
 

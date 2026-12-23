@@ -137,7 +137,7 @@ class AuthService {
     }
 
     /**
-     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int, unit: ?int, unit_required: bool}
+     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int, exports: bool, unit: ?int, unit_required: bool}
      */
     public function profile(?User $user): array {
         $required = $user !== null && app(CurrentUnit::class)->required();
@@ -148,6 +148,7 @@ class AuthService {
             'denied' => $granted ? app(AdminPermission::class)->getDeniedGroups() : [],
             'profile' => $user?->makeHidden('permissions'),
             'max_upload_size' => app(FileService::class)->maxUploadSize(),
+            'exports' => config('matrix.export-queue') === true,
             'unit' => $granted ? app(CurrentUnit::class)->id() : null,
             'unit_required' => $required
         ];

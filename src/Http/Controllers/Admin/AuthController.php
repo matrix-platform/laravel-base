@@ -138,7 +138,7 @@ class AuthController extends BaseController {
     }
 
     /**
-     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int, unit: ?int, unit_required: bool}
+     * @return array{nodes: array<string, array<string, mixed>>, denied: list<string>, profile: ?User, max_upload_size: int, exports: bool, unit: ?int, unit_required: bool}
      */
     #[Action(scope: 'user-aware')]
     public function profile(): array {

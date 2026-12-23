@@ -123,6 +123,8 @@ return [
 
     'export-disk' => 'local',
 
+    'export-queue' => true,
+
     'export-retention-days' => 7,
 
     'export-sync-limit' => 10000,
@@ -640,12 +642,13 @@ closure 拿到的 `$filter` 是前端送來的條件,`op` 已確認在宣告的 
 
 #### 大量匯出
 
-符合條件的列數超過 `matrix.export-sync-limit`(預設 10,000)時,`{prefix}/export` 不直接回資料,而是建立一筆 `base_export`、排一個 `ExportJob`,回 `{ queued: true, id, title }`:
+`matrix.export-queue` 為 `true`(預設)且符合條件的列數超過 `matrix.export-sync-limit`(預設 10,000)時,`{prefix}/export` 不直接回資料,而是建立一筆 `base_export`、排一個 `ExportJob`,回 `{ queued: true, id, title }`:
 
 - **背景工作以發出請求的人執行**:還原帳號與當時的目前單位(`Matrix-Unit`)後,重新向該資源的 controller 取 `onExport()` 設定好的 `ExportService`,所以 `visibility()`、model 的 global scope、`cell()` 與欄位設定都和直接匯出一樣。資源後來被拿掉、使用者失去那個單位的權限,工作會標為失敗。
 - **記憶體固定**:用 PostgreSQL 的伺服器端游標每次取 2,000 列(Laravel 的 `cursor()` 在 pdo_pgsql 會先把整個結果讀進記憶體);關鍵字查詢欄位的名稱每批查一次。直接匯出也走同一條路。
 - **檔案**:以 openspout 串流寫成 xlsx,所有值都寫成文字(條碼開頭的 0、長數字原樣保留,`=` 開頭的值不會變成公式);超過 1,048,575 列時接著開新工作表(`Data 2`、`Data 3`…),每張都有表頭。寫完放到 `matrix.export-disk` 的 `exports/{id}.xlsx`。
 - **「我的匯出」**:`POST admin/user/exports` 列出自己在保留期限(`matrix.export-retention-days`)內的匯出(`id`、`title`、`status`:`queued` / `running` / `done` / `failed`、`row_count`、`create_time`);`GET admin/user/exports/{id}/download` 只下載自己的、已完成的那一筆,其餘一律 404(不走信封)。
+- **不用背景工作**:`matrix.export-queue` 設 `false`,匯出一律直接回資料;`admin/auth/profile` 的 `exports` 跟著是 `false`,前端據此隱藏「我的匯出」。
 - **宿主要做的**:佇列 worker 要在跑(用預設的連線與佇列);排程每天跑 `matrix:prune-exports`(見[註冊排程](#8-註冊排程如果要用訊息token-清理或大量匯出))。
 
 **清單畫面不顯示、但 guard 或虛擬欄位要用的原始欄位,列在 `$selects`。** 查詢只 select 輸出欄位與篩選、排序用到的欄位,其他欄位在 guard 拿到的那一列裡不存在(`getAttribute()` 是 `null`)。`protected array $selects = ['ip'];` 會讓清單與匯出都把這幾個本表欄位補進 select;沒有列進去的話,靠它算出來的虛擬欄位會是空的。
@@ -1147,7 +1150,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | POST | `admin/auth/passkey/options` | 匿名（有節流） |
 | POST | `admin/auth/passkey/login` | 匿名（有節流） |
 | POST | `admin/auth/passwd` | 登入 |
-| POST | `admin/auth/profile` | 匿名可呼叫,有登入時帶身分(未登入回 `nodes: []`、`denied: []`、`profile: null`)。`denied` 是帳號無權限的 group 節點路徑(含沒有 `ranking`、不進選單的頁籤節點),前端用來隱藏頁籤;不在清單內視為可用。`unit` 是目前單位的 id,`unit_required` 為 `true` 時表示要先選單位(此時 `nodes`、`denied` 都是空的),見[目前單位](#目前單位) |
+| POST | `admin/auth/profile` | 匿名可呼叫,有登入時帶身分(未登入回 `nodes: []`、`denied: []`、`profile: null`)。`denied` 是帳號無權限的 group 節點路徑(含沒有 `ranking`、不進選單的頁籤節點),前端用來隱藏頁籤;不在清單內視為可用。`exports` 是 `matrix.export-queue` 的值(前端據此決定是否顯示「我的匯出」)。`unit` 是目前單位的 id,`unit_required` 為 `true` 時表示要先選單位(此時 `nodes`、`denied` 都是空的),見[目前單位](#目前單位) |
 | POST | `admin/auth/units` | 登入。可選擇的單位,依樹的順序排列,每筆 `{id, parent_id, title}`;上層單位不能選擇時,`parent_id` 仍是它真正的上層。`matrix.units` 關閉時回 `[]` |
 | POST | `admin/i18n/get` | **匿名** |
 | POST | `admin/file/upload` | 登入 |
@@ -1362,6 +1365,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `matrix.directory-permission` | `null` | 上傳與縮圖自動建立目錄時,對新建的每一層 `chmod` 的權限(例如 `0777`)。`null` = 不處理,權限由 umask 決定(通常 `0755`,只有建立者能寫)。command(例如 seeder 匯入檔案)與 web server 用不同帳號執行時,先建立當月目錄的一方會讓另一方寫不進去,要設這個值;已存在的目錄不會變更 |
 | `matrix.drive-disk` | `'local'` | 雲端硬碟實體檔案的 disk,獨立於 `file-*-disk`。local 或 s3 driver 皆可(見下方「非 local disk」) |
 | `matrix.export-disk` | `'local'` | 大量匯出產生的 xlsx 放哪個 disk。local 或 s3 driver 皆可 |
+| `matrix.export-queue` | `true` | 是否啟用大量匯出的背景工作。`false` 時一律直接匯出(不查列數、不排工作),`admin/auth/profile` 回 `exports: false`,前端不顯示「我的匯出」 |
 | `matrix.export-retention-days` | `7` | 大量匯出的紀錄與檔案保留幾天;過了就不在「我的匯出」出現,`matrix:prune-exports` 會刪掉 |
 | `matrix.export-sync-limit` | `10000` | 匯出超過這個列數就改排背景工作(見[大量匯出](#大量匯出)) |
 | `matrix.file-private-disk` | `'local'` | 非公開檔案的 disk。local 或 s3 driver 皆可 |

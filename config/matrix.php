@@ -31,6 +31,8 @@ return [
 
     'export-disk' => 'local',
 
+    'export-queue' => true,
+
     'export-retention-days' => 7,
 
     'export-sync-limit' => 10000,
