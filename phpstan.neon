@@ -8,3 +8,5 @@ parameters:
         - src
         - tests
     tmpDir: build/phpstan
+    parallel:
+        maximumNumberOfProcesses: 1
