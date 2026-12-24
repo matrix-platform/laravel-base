@@ -6,6 +6,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Testing\TestResponse;
 use MatrixPlatform\Models\Group;
+use MatrixPlatform\Models\GroupUnit;
 use MatrixPlatform\Models\Unit;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserUnit;
@@ -97,6 +98,14 @@ class UnitDelegationTest extends FeatureTestCase {
         return Unit::forceCreate(['parent_id' => $parent?->id, 'title__tw' => $title, 'title__en' => $title, 'ranking' => 1, 'enable_time' => now()->subDay()]);
     }
 
+    /**
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function unchanged(User $user, array $overrides = []): array {
+        return $this->form(['username' => $user->username, 'enable_time' => $user->enable_time?->format('Y-m-d H:i:s'), ...$overrides]);
+    }
+
     public function test_the_account_list_holds_only_accounts_assigned_within_reach_and_never_the_manager(): void {
         $inside = UserFactory::new()->createOne(['id' => 3001]);
         $outside = UserFactory::new()->createOne(['id' => 3002]);
@@ -147,6 +156,7 @@ class UnitDelegationTest extends FeatureTestCase {
         $this->send('admin/user/insert', $this->form())->assertJsonPath('fields', ['units' => ['required']]);
         $this->send('admin/user/insert', $this->form(['units' => ['rows' => []]]))->assertJsonPath('fields', ['units' => ['required']]);
 
+        $this->send('admin/user/staged/units/validate', ['data' => ['unit_id' => $this->taipei->id, 'group_ids' => [], 'permissions' => null]])->assertJsonPath('success', true);
         $this->send('admin/user/insert', $this->form(['units' => ['rows' => [['unit_id' => $this->taipei->id, 'group_ids' => [], 'permissions' => null]]]]))->assertJsonPath('success', true);
 
         $this->assertSame([$this->taipei->id], UserUnit::query()->whereHas('user', fn ($query) => $query->where('username', 'newbie'))->pluck('unit_id')->all());
@@ -161,6 +171,127 @@ class UnitDelegationTest extends FeatureTestCase {
         $this->send('admin/user/delete', ['id' => 3001])->assertJsonPath('error', 'permission-denied');
 
         $this->assertNotNull(User::query()->find(3001));
+    }
+
+    public function test_an_account_outside_reach_cannot_be_pulled_in_by_giving_it_a_unit(): void {
+        $outside = UserFactory::new()->createOne(['id' => 3001]);
+        $unassigned = UserFactory::new()->createOne(['id' => 3002]);
+        $admin = UserFactory::new()->createOne(['id' => 2]);
+
+        $this->assign($outside, $this->taichung);
+
+        foreach ([$outside, $unassigned, $admin, $this->manager] as $user) {
+            $this->send("admin/user/{$user->id}/unit/insert", ['unit_id' => $this->taipei->id, 'group_ids' => [], 'permissions' => null])->assertJsonPath('error', 'data-not-found');
+        }
+
+        $this->assertSame(0, UserUnit::query()->where('unit_id', $this->taipei->id)->count());
+
+        $inside = UserFactory::new()->createOne(['id' => 3003]);
+
+        $this->assign($inside, $this->taipei);
+        $this->send('admin/user/3003/unit/insert', ['unit_id' => $this->north->id, 'group_ids' => [], 'permissions' => null])->assertJsonPath('success', true);
+    }
+
+    public function test_the_manager_cannot_change_or_drop_its_own_unit_row(): void {
+        $row = UserUnit::query()->where('user_id', $this->manager->id)->sole();
+
+        $this->send("admin/user/2001/unit/{$row->id}/update", ['unit_id' => $this->taipei->id, 'group_ids' => [], 'permissions' => null])->assertJsonPath('error', 'data-not-found');
+        $this->send('admin/user/2001/unit/delete', ['id' => $row->id])->assertJsonPath('error', 'data-not-found');
+
+        $this->assertSame($this->north->id, UserUnit::query()->where('user_id', $this->manager->id)->sole()->unit_id);
+    }
+
+    public function test_a_unit_row_keeps_what_the_manager_does_not_hold_only_while_it_stays_on_its_unit(): void {
+        $staff = UserFactory::new()->createOne(['id' => 3001]);
+        $other = GroupFactory::new()->createOne();
+        $extra = ['group' => ['delete' => true]];
+
+        $this->assign($staff, $this->taipei, [$other->id]);
+
+        $row = UserUnit::query()->where('user_id', 3001)->sole();
+        $row->permissions = $extra;
+        $row->save();
+
+        $uri = "admin/user/3001/unit/{$row->id}/update";
+
+        $this->send($uri, ['unit_id' => $this->taipei->id, 'group_ids' => [$other->id, $this->clerk->id], 'permissions' => $extra])->assertJsonPath('success', true);
+        $this->send($uri, ['unit_id' => $this->north->id, 'group_ids' => [$other->id], 'permissions' => null])->assertJsonPath('fields', ['group_ids' => ['in']]);
+        $this->send($uri, ['unit_id' => $this->north->id, 'group_ids' => [], 'permissions' => $extra])->assertJsonPath('fields', ['permissions' => ['in']]);
+
+        $this->assertSame($this->taipei->id, $row->refresh()->unit_id);
+
+        $this->send($uri, ['unit_id' => $this->north->id, 'group_ids' => [$this->clerk->id], 'permissions' => null])->assertJsonPath('success', true);
+        $this->assertSame($this->north->id, $row->refresh()->unit_id);
+    }
+
+    public function test_of_an_account_also_assigned_outside_reach_only_the_unit_rows_can_be_changed(): void {
+        $staff = UserFactory::new()->createOne(['id' => 3001, 'username' => 'staff', 'confirmed_time' => now()]);
+
+        $this->assign($staff, $this->taipei);
+        $this->assign($staff, $this->taichung);
+
+        $password = $staff->refresh()->password;
+        $form = $this->unchanged($staff);
+
+        foreach ([['password' => 'Another-pass-1'], ['username' => 'renamed'], ['disabled' => true]] as $change) {
+            $this->send('admin/user/3001/update', [...$form, ...$change])->assertJsonPath('error', 'permission-denied');
+        }
+
+        $this->send('admin/user/3001/disable-mfa')->assertJsonPath('error', 'permission-denied');
+        $this->send('admin/user/3001/revoke-passkeys')->assertJsonPath('error', 'permission-denied');
+
+        $staff->refresh();
+
+        $this->assertSame(['staff', $password, true], [$staff->username, $staff->password, $staff->hasMfaEnabled()]);
+
+        $row = UserUnit::query()
+            ->where('user_id', 3001)
+            ->where('unit_id', $this->taipei->id)
+            ->sole();
+
+        $this->send('admin/user/3001/update', [...$form, 'units' => ['rows' => [['id' => $row->id, 'unit_id' => $this->taipei->id, 'group_ids' => [$this->clerk->id], 'permissions' => null]]]])->assertJsonPath('success', true);
+        $this->assertSame([$this->clerk->id], $row->refresh()->group_ids);
+    }
+
+    public function test_an_account_that_may_do_more_than_the_manager_is_not_the_managers_to_change(): void {
+        $auditors = GroupFactory::new()->createOne(['permissions' => ['group' => ['delete' => true]]]);
+        $granted = UserFactory::new()->createOne(['id' => 3001, 'confirmed_time' => now()]);
+        $free = UserFactory::new()->createOne(['id' => 3002, 'group_ids' => [$auditors->id], 'confirmed_time' => now()]);
+        $extended = UserFactory::new()->createOne(['id' => 3003, 'confirmed_time' => now()]);
+        $viewers = GroupFactory::new()->createOne(['permissions' => ['unit' => ['query' => true]]]);
+
+        GroupUnit::forceCreate(['group_id' => $viewers->id, 'unit_id' => $this->taipei->id, 'permissions' => ['unit' => ['delete' => true]]]);
+
+        $this->assign($granted, $this->taipei, [$auditors->id]);
+        $this->assign($free, $this->taipei);
+        $this->assign($extended, $this->north, [$viewers->id]);
+
+        foreach ([$granted, $free, $extended] as $user) {
+            $password = $user->refresh()->password;
+
+            $this->send("admin/user/{$user->id}/update", $this->unchanged($user, ['password' => 'Another-pass-1']))->assertJsonPath('error', 'permission-denied');
+            $this->send("admin/user/{$user->id}/disable-mfa")->assertJsonPath('error', 'permission-denied');
+            $this->send("admin/user/{$user->id}/revoke-passkeys")->assertJsonPath('error', 'permission-denied');
+            $this->send('admin/user/delete', ['id' => $user->id])->assertJsonPath('error', 'permission-denied');
+
+            $this->assertSame([$password, true], [$user->refresh()->password, $user->hasMfaEnabled()]);
+            $this->send("admin/user/{$user->id}/update", $this->unchanged($user))->assertJsonPath('success', true);
+        }
+    }
+
+    public function test_an_account_that_may_do_no_more_than_the_manager_can_be_changed(): void {
+        $staff = UserFactory::new()->createOne(['id' => 3001, 'group_ids' => [$this->clerk->id], 'permissions' => ['user' => ['query' => true]]]);
+
+        GroupUnit::forceCreate(['group_id' => $this->clerk->id, 'unit_id' => $this->taipei->id, 'permissions' => ['unit' => ['delete' => true]]]);
+
+        $this->assign($staff, $this->taipei, [$this->managers->id]);
+
+        $password = $staff->refresh()->password;
+
+        $this->send('admin/user/3001/update', $this->unchanged($staff, ['password' => 'Another-pass-1']))->assertJsonPath('success', true);
+        $this->assertNotSame($password, $staff->refresh()->password);
+
+        $this->send('admin/user/delete', ['id' => 3001])->assertJsonPath('success', true);
     }
 
     public function test_groups_and_units_are_left_to_administrators(): void {

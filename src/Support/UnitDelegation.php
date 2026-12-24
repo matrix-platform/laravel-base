@@ -2,6 +2,10 @@
 
 namespace MatrixPlatform\Support;
 
+use MatrixPlatform\Models\GroupUnit;
+use MatrixPlatform\Models\User;
+use MatrixPlatform\Models\UserUnit;
+
 class UnitDelegation {
 
     public static function guard(): void {
@@ -38,17 +42,23 @@ class UnitDelegation {
      * @param array<string, mixed> $after
      */
     public function allowsPermissions(array $before, array $after): bool {
-        $grants = $this->grants();
+        return $this->within($after, array_replace_recursive($before, $this->grants()));
+    }
 
-        foreach ($after as $path => $actions) {
-            foreach (is_array($actions) ? $actions : [] as $action => $granted) {
-                if ($granted === true && !isset($before[$path][$action]) && !isset($grants[$path][$action])) {
-                    return false;
-                }
+    public function covers(User $user): bool {
+        foreach ($this->unitsAddingPermissions($user) as $unit) {
+            if (!$this->within($this->permissions($user, $unit), $this->permissions(actor()->requireUser(), $unit))) {
+                return false;
             }
         }
 
         return true;
+    }
+
+    public function manages(int $userId): bool {
+        return $userId !== actor()->requireUser()->id
+            && AdminLevel::of($userId) === AdminLevel::Regular
+            && UserUnit::query()->where('user_id', $userId)->whereIn('unit_id', $this->reach())->exists();
     }
 
     /**
@@ -93,6 +103,13 @@ class UnitDelegation {
     }
 
     /**
+     * @return array<string, array<string, bool>>
+     */
+    private function permissions(User $user, int $unit): array {
+        return array_replace_recursive([], ...array_column(app(PermissionSources::class)->of($user, $unit), 'permissions'));
+    }
+
+    /**
      * @return list<array{kind: string, group: ?\MatrixPlatform\Models\Group, unit: ?int, permissions: array<string, array<string, bool>>}>
      */
     private function sources(): array {
@@ -101,6 +118,40 @@ class UnitDelegation {
         }
 
         return $this->sources;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function unitsAddingPermissions(User $user): array {
+        $tree = app(UnitTree::class);
+        $assigned = UserUnit::query()
+            ->where('user_id', $user->id)
+            ->pluck('unit_id')
+            ->all();
+        $extended = GroupUnit::query()
+            ->distinct()
+            ->pluck('unit_id')
+            ->all();
+        $workable = array_merge([], ...array_map(fn (int $id): array => $tree->subtree($id), $assigned));
+
+        return array_values(array_unique([...$assigned, ...array_intersect($extended, $workable)]));
+    }
+
+    /**
+     * @param array<string, mixed> $permissions
+     * @param array<string, mixed> $limit
+     */
+    private function within(array $permissions, array $limit): bool {
+        foreach ($permissions as $path => $actions) {
+            foreach (is_array($actions) ? $actions : [] as $action => $granted) {
+                if ($granted === true && !isset($limit[$path][$action])) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
 }

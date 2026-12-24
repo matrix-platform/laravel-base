@@ -112,7 +112,7 @@ class UserController extends CrudController {
     protected function onDelete(DeleteService $service): DeleteService {
         return parent::onDelete($service)
             ->guard($this->guardNotSelf(...))
-            ->guard($this->guardOutsideReach(...))
+            ->guard($this->guardTakeover(...))
             ->cascade(['logs', 'userUnits']);
     }
 
@@ -180,7 +180,14 @@ class UserController extends CrudController {
         return parent::writing($service)
             ->guard(app(PermissionTree::class)->filter())
             ->guard(fn (User $model) => $model->guardGroups())
-            ->guard($this->guardAssigned(...));
+            ->guard($this->guardAssigned(...))
+            ->guard($this->guardAccountChange(...));
+    }
+
+    private function guardAccountChange(User $model): void {
+        if ($model->exists && $model->isDirty()) {
+            $this->guardTakeover($model);
+        }
     }
 
     private function guardAssigned(User $model): void {
@@ -195,10 +202,14 @@ class UserController extends CrudController {
         }
     }
 
-    private function guardOutsideReach(User $model): void {
+    private function guardTakeover(User $model): void {
         $delegation = app(UnitDelegation::class);
 
-        if ($delegation->restricted() && UserUnit::query()->where('user_id', $model->id)->whereNotIn('unit_id', $delegation->reach())->exists()) {
+        if (!$delegation->restricted()) {
+            return;
+        }
+
+        if (UserUnit::query()->where('user_id', $model->id)->whereNotIn('unit_id', $delegation->reach())->exists() || !$delegation->covers($model)) {
             error('permission-denied', 403);
         }
     }
@@ -212,6 +223,7 @@ class UserController extends CrudController {
         $model = $this->scopedQuery()->findOrFail($this->identifier($request));
 
         $this->guardNotSelf($model);
+        $this->guardTakeover($model);
 
         return $model;
     }

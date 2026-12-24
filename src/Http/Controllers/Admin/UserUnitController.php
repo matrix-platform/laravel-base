@@ -6,11 +6,14 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use MatrixPlatform\Http\Controllers\Admin\Concerns\UniquePerUnit;
 use MatrixPlatform\Models\Builders\BaseBuilder;
+use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserUnit;
 use MatrixPlatform\Services\Admin\Crud\ImportService;
 use MatrixPlatform\Services\Admin\Crud\InsertService;
 use MatrixPlatform\Services\Admin\Crud\UpdateService;
+use MatrixPlatform\Support\AdminLevel;
 use MatrixPlatform\Support\PermissionTree;
+use MatrixPlatform\Support\StagedContext;
 use MatrixPlatform\Support\UnitDelegation;
 
 class UserUnitController extends CrudController {
@@ -29,7 +32,9 @@ class UserUnitController extends CrudController {
         $reach = $delegation->reach();
 
         return function (Builder $query) use ($reach): void {
-            $query->whereIn($query->qualifyColumn('unit_id'), $reach);
+            $query->whereIn($query->qualifyColumn('unit_id'), $reach)
+                ->where($query->qualifyColumn('user_id'), '!=', actor()->requireUser()->id)
+                ->where($query->qualifyColumn('user_id'), '>=', AdminLevel::Regular->minimumManageableId());
         };
     }
 
@@ -48,19 +53,38 @@ class UserUnitController extends CrudController {
             return;
         }
 
+        $this->guardManaged($model, $delegation);
+
         if (!in_array($model->unit_id, $delegation->reach(), true)) {
             invalid('unit_id', 'in');
         }
 
-        if (!$delegation->allowsGroups(BaseBuilder::keys($model->getOriginal('group_ids')) ?: [], $model->group_ids ?: [])) {
+        $sameUnit = !$model->isDirty('unit_id');
+        $groupIds = $sameUnit ? BaseBuilder::keys($model->getOriginal('group_ids')) : null;
+        $permissions = $sameUnit ? $model->getOriginal('permissions') : null;
+
+        if (!$delegation->allowsGroups($groupIds ?: [], $model->group_ids ?: [])) {
             invalid('group_ids', 'in');
         }
 
-        $granted = $model->getOriginal('permissions');
-
-        if (!$delegation->allowsPermissions(is_array($granted) ? $granted : [], $model->permissions)) {
+        if (!$delegation->allowsPermissions(is_array($permissions) ? $permissions : [], $model->permissions)) {
             invalid('permissions', 'in');
         }
+    }
+
+    private function guardManaged(UserUnit $model, UnitDelegation $delegation): void {
+        $userId = $model->getAttribute('user_id');
+        $unsaved = $userId === null;
+
+        if (!$unsaved && !$this->savedWithAccount(intval($userId)) && !$delegation->manages(intval($userId))) {
+            error('data-not-found', 404);
+        }
+    }
+
+    private function savedWithAccount(int $userId): bool {
+        $account = app(StagedContext::class)->model;
+
+        return $account instanceof User && $account->id === $userId;
     }
 
 }
