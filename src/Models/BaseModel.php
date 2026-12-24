@@ -84,6 +84,16 @@ abstract class BaseModel extends Model {
         return $this->belongsTo(Operator::class, static::UPDATED_BY);
     }
 
+    /**
+     * What the history may show of a snapshot; a model that holds secrets masks them here.
+     *
+     * @param array<string, mixed> $snapshot
+     * @return array<string, mixed>
+     */
+    protected function redacted(array $snapshot): array {
+        return $snapshot;
+    }
+
     protected function serializeDate(DateTimeInterface $date): string {
         return $date->format(config('matrix.datetime-format'));
     }
@@ -178,6 +188,8 @@ abstract class BaseModel extends Model {
      * @param array<string, mixed>|null $after
      */
     private function trace(ManipulationType $type, ?array $before, ?array $after): void {
+        $before = $before === null ? null : $this->redacted($before);
+        $after = $after === null ? null : $this->redacted($after);
         $log = new ManipulationLog();
 
         $log->type = $type;

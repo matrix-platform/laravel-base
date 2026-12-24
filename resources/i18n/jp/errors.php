@@ -128,6 +128,8 @@ return [
 
     'server-error' => '予期しないエラーが発生しました',
 
+    'settings-bundle-missing' => 'モデルに設定グループが指定されていません',
+
     'staged-key-conflict' => '一時保存のキーは親フィールドと同じ名前にできません',
 
     'telegram-not-subscribed' => 'このユーザーは Telegram を連携していません',

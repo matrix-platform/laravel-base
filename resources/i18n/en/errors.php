@@ -128,6 +128,8 @@ return [
 
     'server-error' => 'An unexpected error occurred',
 
+    'settings-bundle-missing' => 'The model does not name the settings bundle it holds',
+
     'staged-key-conflict' => 'Staged key must not match a parent field',
 
     'telegram-not-subscribed' => 'The user has not subscribed to Telegram',

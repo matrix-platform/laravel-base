@@ -184,7 +184,9 @@ class Resources {
      * @return array<string, mixed>|null
      */
     public function getOverrides(string $name): ?array {
-        return array_get_value($this->overrides(), $name);
+        $override = array_get_value($this->overrides(), $name);
+
+        return is_array($override) ? app(Secrets::class)->open($override) : null;
     }
 
     /**

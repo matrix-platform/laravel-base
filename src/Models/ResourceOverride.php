@@ -3,6 +3,9 @@
 namespace MatrixPlatform\Models;
 
 use Illuminate\Support\Carbon;
+use MatrixPlatform\Models\Casts\HoldsSettings;
+use MatrixPlatform\Models\Casts\SealedSettings;
+use MatrixPlatform\Support\Secrets;
 
 /**
  * @property int $id
@@ -13,17 +16,31 @@ use Illuminate\Support\Carbon;
  * @property ?int $updater_id
  * @property ?Carbon $update_time
  */
-class ResourceOverride extends BaseModel {
+class ResourceOverride extends BaseModel implements HoldsSettings {
 
     protected $table = 'base_resource_override';
+
+    public function settingsBundle(): string {
+        return $this->bundle;
+    }
 
     /**
      * @return array<string, string>
      */
     protected function casts(): array {
         return [
-            'data' => 'array'
+            'data' => SealedSettings::class
         ];
+    }
+
+    protected function redacted(array $snapshot): array {
+        $data = array_get_value($snapshot, 'data');
+
+        if (is_array($data)) {
+            $snapshot['data'] = app(Secrets::class)->mask($this->bundle, $data, SealedSettings::decode($this->getRawOriginal('data')), SealedSettings::decode($this->getAttributes()['data']));
+        }
+
+        return $snapshot;
     }
 
 }

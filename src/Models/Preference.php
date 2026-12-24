@@ -3,6 +3,8 @@
 namespace MatrixPlatform\Models;
 
 use Illuminate\Support\Carbon;
+use MatrixPlatform\Models\Casts\HoldsSettings;
+use MatrixPlatform\Models\Casts\SealedSettings;
 
 /**
  * @property int $id
@@ -14,7 +16,7 @@ use Illuminate\Support\Carbon;
  * @property ?int $updater_id
  * @property ?Carbon $update_time
  */
-class Preference extends BaseModel {
+class Preference extends BaseModel implements HoldsSettings {
 
     const TRACEABLE = false;
 
@@ -24,12 +26,16 @@ class Preference extends BaseModel {
 
     protected $table = 'base_preference';
 
+    public function settingsBundle(): string {
+        return 'cfg/preference-' . strtolower($this->identity_type->value);
+    }
+
     /**
      * @return array<string, string>
      */
     protected function casts(): array {
         return [
-            'data' => 'array',
+            'data' => SealedSettings::class,
             'identity_type' => IdentityType::class
         ];
     }

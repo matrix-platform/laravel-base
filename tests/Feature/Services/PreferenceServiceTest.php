@@ -192,7 +192,7 @@ class PreferenceServiceTest extends FeatureTestCase {
         $this->refuses('invalid-preference-column', fn () => $this->service()->settings($vendor));
     }
 
-    public function test_a_secret_key_is_stored_as_is_but_masked_on_the_way_out(): void {
+    public function test_a_secret_key_reads_as_given_but_is_masked_on_the_way_out(): void {
         $this->usePreferenceFixtures();
 
         $user = UserFactory::new()->createOne();

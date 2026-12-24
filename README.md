@@ -403,7 +403,14 @@ bundle 一律**扁平**:只有一層 key,key 本身可以含點,取值時當字�
 
 要用下拉選單時,宣告 `'presentation' => 'select'` 並以 `'options'` 指定 i18n 選項 bundle 名稱(讀 `resources/i18n/{語系}/options/{name}.php`,與 `BundleOptions` 相同),欄位會帶上 `options`;選項不會自動變成驗證規則,要自己寫 `'rule' => ['in:…']`。例如 `action-*` 的 `'severity' => ['type' => 'text', 'presentation' => 'select', 'options' => 'severity', 'rule' => ['in:default,error,info,primary,success,warning']]`。
 
-機密欄位的實際值**永遠不離開伺服器**——`data` 回傳的是遮罩 `••••••••`(沒設定過則是空字串),`default` 與 `placeholder` 一律空白。寫回時遮罩值代表「不變更」,送新值才覆寫,送空字串才清除。出貨已標的是 `gmail.password`、`telegram.bot-token`、`telegram.webhook-secret`、`webpush.private-key`、`mitake.password`、`google-translate.api-key`、`gemini-translate.api-key`、`ip2location-bin.download-token`、`ip2location-webservice.api-key`、`captcha-recaptcha.secret`、`captcha-turnstile.secret`;自訂 bundle 裡的憑證要自己標,**漏標的症狀是那把密鑰以明文出現在後台 API 回應裡**。
+機密欄位的實際值**永遠不離開伺服器**——`data` 回傳的是遮罩 `••••••••`(沒設定過則是空字串),`default` 與 `placeholder` 一律空白。寫回時遮罩值代表「不變更」,送新值才覆寫,送空字串才清除。出貨已標的是 `gmail.password`、`telegram.bot-token`、`telegram.webhook-secret`、`webpush.private-key`、`mitake.password`、`google-translate.api-key`、`gemini-translate.api-key`、`ip2location-bin.download-token`、`ip2location-webservice.api-key`、`captcha-recaptcha.secret`、`captcha-turnstile.secret`;自訂 bundle 裡的憑證要自己標,**漏標的症狀是那把密鑰以明文出現在後台 API 回應、資料庫與稽核軌跡裡**。
+
+機密欄位在 `base_resource_override` 與 `base_preference` 裡以 `APP_KEY` 加密存放(資源快取裡也是密文),`cfg()`、`preference()` 與 model 讀到的都是解開的原值,稽核軌跡只記遮罩。是不是機密只看各套件檔案裡的型別表,寫進資料庫的型別表覆寫不算。
+
+- 加密之前就存在的明文照樣讀得到,下次存檔時才加密;既有的稽核軌跡不會回頭遮蔽。
+- `APP_KEY` 要跟資料庫備份分開另外保管。換金鑰時把舊的放進 `APP_PREVIOUS_KEYS`,舊值才讀得到;金鑰遺失時機密欄位讀成空字串並回報例外,其他設定不受影響,重新填寫即可。
+- 有值加密之後就不能直接退回沒有這項功能的版本,舊版會把密文當成密碼使用。
+- 自己的 model 要存同樣的設定時,實作 `HoldsSettings`、欄位 cast 用 `SealedSettings`,並覆寫 `redacted()` 遮蔽稽核軌跡。
 
 **`driver` 與「機密會被送往的目的地」一律標 `readonly`**(`'readonly' => true`):出貨的 `driver`、`endpoint`、`host` 全部唯讀,驗證碼的 `action` 也是。遮罩擋得住讀,擋不住有人把 `endpoint` 改成自己的伺服器、等下一次呼叫把密鑰送過去;`driver` 改成 `NoneDriver` 等於關掉驗證碼,改壞了則連 Root 都登不進來。自訂 bundle 照同樣的原則標。標成唯讀之前已經從後台寫進 `base_resource_override` 的值仍然生效,只是後台改不動了,要清掉得直接改資料庫。
 
@@ -1116,7 +1123,7 @@ return [
 
 欄位標題沿用系統設定的翻譯 `resource.cfg/preference-user.{key}`。某種身分沒有對應的 bundle,就表示它沒有宣告項目。
 
-- **`secret`**:三種身分都能用。後端存原值,`preference()` 讀到的也是原值;回給前端的 `get`、`save`、`settings` 一律換成遮罩 `••••••••`,系統預設值也不外流(`default` 為空字串)。送回遮罩代表不變更,不帶 `merge` 的 `save` 也會保留原值。
+- **`secret`**:三種身分都能用。後端加密存放,`preference()` 讀到的是原值;回給前端的 `get`、`save`、`settings` 一律換成遮罩 `••••••••`,系統預設值也不外流(`default` 為空字串)。送回遮罩代表不變更,不帶 `merge` 的 `save` 也會保留原值。
 - **`drive-image` / `drive-file`**:只有 `preference-user` 能用。挑檔時依目前後台使用者的雲端硬碟權限檢查,存成檔案項目,與系統設定相同。member 與 vendor 沒有雲端硬碟,宣告了就回 `invalid-preference-column`。
 
 ### 生效值
@@ -1599,6 +1606,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `push-subscription-not-found` | 這個收件者沒有可用的推播訂閱 |
 | `request-failed` | 請求無法處理 |
 | `server-error` | 系統發生錯誤 |
+| `settings-bundle-missing` | 模型未指定所存放的設定組 |
 | `staged-key-conflict` | 暫存子資源的 key 不可與父欄位同名 |
 | `telegram-not-subscribed` | 該使用者尚未綁定 Telegram |
 | `too-many-requests` | 請求過於頻繁，請稍後再試 |

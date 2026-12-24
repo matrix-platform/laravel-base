@@ -128,6 +128,8 @@ return [
 
     'server-error' => '系统发生错误',
 
+    'settings-bundle-missing' => '模型未指定所存放的设置组',
+
     'staged-key-conflict' => '暂存子资源的 key 不可与父字段同名',
 
     'telegram-not-subscribed' => '该用户尚未绑定 Telegram',

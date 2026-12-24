@@ -22,10 +22,16 @@ class ResourcesTest extends FeatureTestCase {
         config()->set('matrix.packages', $order);
         config()->set('matrix.resource-cache-enabled', true);
 
+        app()->instance(PackageRegistry::class, $packages);
+        app()->forgetInstance(Resources::class);
+
         return new Resources($packages);
     }
 
-    private function overriding(string $bundle, mixed $data): void {
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function overriding(string $bundle, array $data): void {
         $override = new ResourceOverride();
 
         $override->bundle = $bundle;
@@ -243,7 +249,9 @@ class ResourcesTest extends FeatureTestCase {
     }
 
     public function test_a_row_whose_data_is_not_an_object_is_treated_as_absent(): void {
-        $this->overriding('cfg/demo', 'not-an-object');
+        $this->overriding('cfg/demo', ['shared' => 'x']);
+
+        ResourceOverride::query()->update(['data' => json_encode('not-an-object')]);
 
         $this->assertSame('from-a', $this->fixtures()->config('demo.shared'));
     }
