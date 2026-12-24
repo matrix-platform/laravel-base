@@ -17,6 +17,8 @@ class QueryCountTest extends FeatureTestCase {
 
     private const COLUMNS = ['label', 'amount', 'widget.title'];
 
+    private const CURSOR_QUERIES = 3;
+
     private Trinket $trinket;
 
     private Widget $widget;
@@ -58,8 +60,7 @@ class QueryCountTest extends FeatureTestCase {
             ->filterColumns(['amount'])
             ->export(['filters' => ['amount' => ['op' => 'between', 'from' => 1, 'to' => 9]], 'sort' => [['name' => 'amount', 'direction' => 'desc']]]));
 
-        // The rows are read through a server-side cursor: declare, fetch and close replace the single select.
-        $this->assertSame(5, $count);
+        $this->assertSame(self::CURSOR_QUERIES + 2, $count);
     }
 
     public function test_a_get_sends_a_fixed_number_of_queries(): void {

@@ -605,6 +605,25 @@ class CrudServiceTest extends FeatureTestCase {
         $this->fail('the delete was expected to be refused');
     }
 
+    public function test_a_delete_the_database_refuses_says_the_record_is_still_used(): void {
+        $widget = Widget::forceCreate(['title' => 'w']);
+
+        DB::statement('create table stub_pin (widget_id bigint references stub_widget (id))');
+        DB::statement('insert into stub_pin (widget_id) values (?)', [$widget->id]);
+
+        try {
+            DB::transaction(fn (): array => (new DeleteService(Widget::class))->standalone(true)->delete(['id' => $widget->id]));
+        } catch (ServiceException $exception) {
+            $this->assertSame('data-referenced', $exception->getError());
+
+            return;
+        } finally {
+            DB::statement('drop table stub_pin');
+        }
+
+        $this->fail('the delete was expected to be refused');
+    }
+
     public function test_a_relation_marked_unreferenced_does_not_block_a_delete(): void {
         app(MetadataRegistry::class)->register(LooseWidget::class, new StubDeclaration(new Metadata('widget')));
 

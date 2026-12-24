@@ -16,7 +16,7 @@ use MatrixPlatform\Models\Generators\CreatorUnit;
  * @property ?string $endpoint
  * @property ?string $ip
  * @property string $data_type
- * @property int $data_id
+ * @property string $data_id
  * @property-read ?array<string, mixed> $before
  * @property-write array<string, mixed>|object|null $before
  * @property-read ?array<string, mixed> $after

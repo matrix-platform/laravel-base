@@ -54,7 +54,7 @@ class UserController extends CrudController {
         return ['id' => $model->getKey()];
     }
 
-    public function historyVisible(int $id): bool {
+    public function historyVisible(int|string $id): bool {
         return $id >= $this->minimumManageableId();
     }
 

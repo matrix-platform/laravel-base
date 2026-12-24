@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOneOrMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
 use MatrixPlatform\Attributes\Unreferenced;
 use ReflectionClass;
@@ -13,6 +14,8 @@ use ReflectionMethod;
 use ReflectionNamedType;
 
 class DeleteService extends CrudService {
+
+    private const string FOREIGN_KEY_VIOLATION = '23503';
 
     /**
      * @var list<string>
@@ -61,10 +64,19 @@ class DeleteService extends CrudService {
             $this->guardReferences($model, array_keys($branches), $counts);
         }
 
-        foreach ($models as $model) {
-            $this->purge($model, $branches);
+        try {
+            foreach ($models as $model) {
+                $this->purge($model, $branches);
 
-            $model->delete();
+                $model->delete();
+            }
+        } catch (QueryException $exception) {
+            // A reference the model declares no relation for, or one its scopes hide, is only known to the database.
+            if ($exception->getCode() === self::FOREIGN_KEY_VIOLATION) {
+                error('data-referenced', 409);
+            }
+
+            throw $exception;
         }
 
         return ['id' => $items];

@@ -182,7 +182,7 @@ abstract class BaseModel extends Model {
 
         $log->type = $type;
         $log->data_type = $this->getTable();
-        $log->data_id = (int) $this->getKey();
+        $log->data_id = strval($this->getKey());
         $log->before = $before === [] ? (object) [] : $before;
         $log->after = $after === [] ? (object) [] : $after;
 

@@ -20,7 +20,7 @@ class ManipulationLogDeclaration implements Declares {
                 'endpoint' => Definition::text(),
                 'ip' => Definition::text(),
                 'data_type' => Definition::text(),
-                'data_id' => Definition::integer(),
+                'data_id' => Definition::text(),
                 'before' => Definition::json(),
                 'after' => Definition::json(),
                 'unit_id' => Definition::integer()

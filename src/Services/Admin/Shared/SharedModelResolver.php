@@ -56,7 +56,7 @@ class SharedModelResolver {
     /**
      * @param class-string<Model> $class
      */
-    public function visible(string $prefix, string $class, int $id): void {
+    public function visible(string $prefix, string $class, int|string $id): void {
         $controller = $this->controller($prefix);
 
         if ($controller === null) {

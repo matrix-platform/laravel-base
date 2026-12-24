@@ -12,6 +12,8 @@ return [
 
     'data-not-found' => '未找到数据',
 
+    'data-referenced' => '该数据仍被其他数据使用，无法删除',
+
     'directory-create-failed' => '无法创建目录',
 
     'drive-anchor-immutable' => 'home 目录与群组目录不能被移动或放入回收站',

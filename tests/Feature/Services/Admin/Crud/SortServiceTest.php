@@ -105,7 +105,7 @@ class SortServiceTest extends FeatureTestCase {
 
         $log = $updates->sole();
 
-        $this->assertSame($gamma->id, $log->data_id);
+        $this->assertSame(strval($gamma->id), $log->data_id);
         $this->assertSame(['ranking' => 99], $log->after);
         $this->assertSame([100, 200, 99], [$alpha->refresh()->ranking, $beta->refresh()->ranking, $gamma->refresh()->ranking]);
     }

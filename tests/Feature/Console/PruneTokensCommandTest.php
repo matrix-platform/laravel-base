@@ -86,7 +86,7 @@ class PruneTokensCommandTest extends FeatureTestCase {
 
         $manipulation->type = ManipulationType::Created;
         $manipulation->data_type = 'stub';
-        $manipulation->data_id = 1;
+        $manipulation->data_id = '1';
 
         $manipulation->save();
 

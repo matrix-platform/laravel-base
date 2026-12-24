@@ -12,6 +12,8 @@ return [
 
     'data-not-found' => '查無資料',
 
+    'data-referenced' => '這筆資料仍被其他資料使用，無法刪除',
+
     'directory-create-failed' => '無法建立目錄',
 
     'drive-anchor-immutable' => 'home 目錄與群組目錄不能被搬移或丟進垃圾桶',

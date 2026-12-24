@@ -26,7 +26,7 @@ return new class extends Migration {
             $table->text('endpoint')->nullable();
             $table->text('ip')->nullable();
             $table->text('data_type');
-            $table->integer('data_id');
+            $table->text('data_id');
             $table->jsonb('before')->nullable();
             $table->jsonb('after')->nullable();
             $table->integer('unit_id')->nullable();

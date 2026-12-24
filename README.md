@@ -650,7 +650,7 @@ closure 拿到的 `$filter` 是前端送來的條件,`op` 已確認在宣告的 
 
 `matrix.export-queue` 為 `true`(預設)且符合條件的列數超過 `matrix.export-sync-limit`(預設 10,000)時,`{prefix}/export` 不直接回資料,而是建立一筆 `base_export`、排一個 `ExportJob`,回 `{ queued: true, id, title }`:
 
-- **背景工作以發出請求的人執行**:還原帳號與當時的目前單位(`Matrix-Unit`)後,重新向該資源的 controller 取 `onExport()` 設定好的 `ExportService`,所以 `visibility()`、model 的 global scope、`cell()` 與欄位設定都和直接匯出一樣。資源後來被拿掉、使用者失去那個單位的權限,工作會標為失敗。
+- **背景工作以發出請求的人執行**:還原帳號與當時的目前單位(`Matrix-Unit`)後,重新向該資源的 controller 取 `onExport()` 設定好的 `ExportService`,所以 `visibility()`、model 的 global scope、`cell()` 與欄位設定都和直接匯出一樣。資源後來被拿掉、使用者失去那個單位的權限,工作會標為失敗。worker 被終止或逾時時,佇列之後也會把還停在排隊或執行中的匯出標為失敗。
 - **記憶體固定**:用 PostgreSQL 的伺服器端游標每次取 2,000 列(Laravel 的 `cursor()` 在 pdo_pgsql 會先把整個結果讀進記憶體);關鍵字查詢欄位的名稱每批查一次。直接匯出也走同一條路。
 - **檔案**:以 openspout 串流寫成 xlsx,所有值都寫成文字(條碼開頭的 0、長數字原樣保留,`=` 開頭的值不會變成公式);超過 1,048,575 列時接著開新工作表(`Data 2`、`Data 3`…),每張都有表頭。寫完放到 `matrix.export-disk` 的 `exports/{id}.xlsx`。
 - **「我的匯出」**:`POST admin/user/exports` 列出自己在保留期限(`matrix.export-retention-days`)內的匯出(`id`、`title`、`status`:`queued` / `running` / `done` / `failed`、`row_count`、`create_time`);`GET admin/user/exports/{id}/download` 只下載自己的、已完成的那一筆,其餘一律 404(不走信封)。
@@ -1541,6 +1541,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `data-conflicted` | 資料已被修改 |
 | `data-in-use` | 這筆資料仍被其他資料參照，無法刪除 |
 | `data-not-found` | 查無資料 |
+| `data-referenced` | 這筆資料仍被其他資料使用，無法刪除（由資料庫外鍵擋下，HTTP 409） |
 | `directory-create-failed` | 無法建立目錄 |
 | `drive-anchor-immutable` | home 目錄與群組目錄不能被搬移或丟進垃圾桶 |
 | `encryption-unavailable` | 金鑰圈沒有可用的金鑰(還沒跑過 `matrix:rotate-encryption-key`),或 OpenSSL 產生金鑰、加密失敗 |
@@ -2055,7 +2056,7 @@ php artisan matrix:clear-resource-cache
 | **非 local disk(S3)的下載改成簽名網址的 302** | `drive-disk`、`file-*-disk` 設成 s3 時:公開檔與雲端硬碟檔都 302 到 `temporaryUrl()`,端點網址不變,權限檢查仍在簽名之前做,**簽名網址一發出就等於授權**。簽名以 5 分鐘為一個時段對齊:同一時段內網址相同、在時段結束後再有效 5 分鐘;302 帶 `Cache-Control: max-age`=時段剩餘秒數(公開檔 `public`,雲端硬碟檔 `private`)。雲端硬碟檔的檔名與型別改用簽名參數 `ResponseContentDisposition`/`ResponseContentType` 交給 S3,`X-Content-Type-Options: nosniff` 不會帶上;內嵌白名單外的型別一律 `attachment`。公開檔不帶這兩個參數,型別取自上傳時存進物件的 Content-Type。縮圖從 disk 讀原圖到記憶體、產生後寫回同一個 disk。宿主要自己安裝 `league/flysystem-aws-s3-v3`,套件不依賴它 |
 | **`Resources` 是 scoped** | queue worker 每個 Job、Octane 每個請求都會拿到新的實例,所以在資源後台改了 cfg(SMTP 主機/帳密、`interval` 等)或 i18n,下一個 Job／請求就生效,不必重啟。同一個 Job／請求之內讀到的則一直是開始時的值 |
 | 級聯刪除會逐筆取出實例再刪（為了稽核） | 成本隨子資料列數成長 |
-| **刪除前檢查哪些關聯,是從 model 的方法推斷的** | 凡是 public、沒有參數、回傳型別宣告為 `HasOne` / `HasMany` / `MorphOne` / `MorphMany` 的方法都算引用關聯,有資料就回 `data-in-use`(列在 `cascade()` 的除外,那些會一起刪)。只為查詢而存在、不代表擁有的關聯(例如以共用欄位查出的資料),在方法上標 `#[Unreferenced]`(`MatrixPlatform\Attributes\Unreferenced`)就不檢查。沒寫回傳型別的關聯、`BelongsToMany` 的樞紐表都**不檢查**,要擋就靠資料庫外鍵或刪除 guard |
+| **刪除前檢查哪些關聯,是從 model 的方法推斷的** | 凡是 public、沒有參數、回傳型別宣告為 `HasOne` / `HasMany` / `MorphOne` / `MorphMany` 的方法都算引用關聯,有資料就回 `data-in-use`(列在 `cascade()` 的除外,那些會一起刪)。只為查詢而存在、不代表擁有的關聯(例如以共用欄位查出的資料),在方法上標 `#[Unreferenced]`(`MatrixPlatform\Attributes\Unreferenced`)就不檢查。沒寫回傳型別的關聯、`BelongsToMany` 的樞紐表都**不檢查**,要擋就靠資料庫外鍵(擋下時回 `data-referenced`,不帶筆數)或刪除 guard |
 | **刪除前的參照檢查,最上層是每個關聯一次分組計數,關聯條件不能依賴 model 屬性** | 要刪的那幾筆共用同一個關聯查詢(以第一筆建立、`whereIn` 全部的鍵),所以 `hasMany(X::class)->where('type', $this->type)` 這種依各筆屬性加條件的關聯會算錯數量——可能讓仍被引用的資料被刪掉。常數條件與 global scope(含軟刪除)不受影響。查詢帶 limit / offset / group / having / union / join(例如 `latestOfMany()`)的關聯,以及級聯刪除底下的子層,仍逐筆 `count()` |
 | **級聯刪除的路徑可以在任何一層分岔** | `cascade(['children.a', 'children.b'])` 依共同前綴合併:每個 `children` 只走訪一次,`a`、`b` 兩種孫資料都先刪掉、都不擋刪除;沒列進去的關聯有資料仍回 `data-in-use` |
 

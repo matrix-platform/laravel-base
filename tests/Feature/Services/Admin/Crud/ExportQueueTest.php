@@ -6,6 +6,7 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use LogicException;
 use MatrixPlatform\Columns\Declarations\Definition;
 use MatrixPlatform\Columns\Options\LookupOptions;
 use MatrixPlatform\Jobs\ExportJob;
@@ -301,6 +302,25 @@ class ExportQueueTest extends FeatureTestCase {
 
         $this->assertSame(['recent', 'foreign'], Export::query()->orderBy('id')->pluck('title')->all());
         $this->assertFalse($disk->exists('exports/old.xlsx'));
+    }
+
+    public function test_an_export_whose_worker_died_is_marked_failed(): void {
+        $made = function (ExportStatus $status): Export {
+            $export = new Export();
+
+            $export->forceFill(['prefix' => 'keepsake', 'params' => [], 'input' => [], 'title' => 'Dead', 'status' => $status])->save();
+
+            return $export;
+        };
+
+        $running = $made(ExportStatus::Running);
+        $done = $made(ExportStatus::Done);
+
+        (new ExportJob($running->id))->failed(new LogicException('killed'));
+        (new ExportJob($done->id))->failed(null);
+
+        $this->assertSame([ExportStatus::Failed, 'killed'], [$running->refresh()->status, $running->error]);
+        $this->assertSame(ExportStatus::Done, $done->refresh()->status);
     }
 
 }

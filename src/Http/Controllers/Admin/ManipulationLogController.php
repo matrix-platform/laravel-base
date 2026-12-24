@@ -18,10 +18,10 @@ class ManipulationLogController extends BaseController {
     public function query(Request $request): array {
         $request->validate([
             'prefix' => ['required', 'string'],
-            'id' => ['required', 'integer']
+            'id' => ['required']
         ]);
 
-        return $this->service->query($request->string('prefix')->value(), $request->integer('id'), max(1, $request->integer('page', 1)), min(100, max(1, $request->integer('size', 10))));
+        return $this->service->query($request->string('prefix')->value(), $request->input('id'), max(1, $request->integer('page', 1)), min(100, max(1, $request->integer('size', 10))));
     }
 
 }

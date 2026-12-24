@@ -12,6 +12,8 @@ return [
 
     'data-not-found' => 'データが見つかりません',
 
+    'data-referenced' => 'このデータは他のデータで使用されているため、削除できません',
+
     'directory-create-failed' => 'ディレクトリを作成できませんでした',
 
     'drive-anchor-immutable' => 'ホームディレクトリとグループディレクトリは移動やゴミ箱への移動ができません',

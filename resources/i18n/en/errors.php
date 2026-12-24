@@ -12,6 +12,8 @@ return [
 
     'data-not-found' => 'Data not found',
 
+    'data-referenced' => 'This record is still used by other data and cannot be deleted',
+
     'directory-create-failed' => 'Directory could not be created',
 
     'drive-anchor-immutable' => 'Home and group directories cannot be moved or trashed',

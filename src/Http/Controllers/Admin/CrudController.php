@@ -155,7 +155,7 @@ abstract class CrudController extends BaseController {
         return $this->onGet($this->service(GetService::class)->editable($this->editable(...)))->get($this->identifier($request));
     }
 
-    public function historyVisible(int $id): bool {
+    public function historyVisible(int|string $id): bool {
         return true;
     }
 

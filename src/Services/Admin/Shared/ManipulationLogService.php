@@ -5,6 +5,7 @@ namespace MatrixPlatform\Services\Admin\Shared;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use MatrixPlatform\Columns\ColumnResolver;
 use MatrixPlatform\Columns\Declarations\Definitions;
 use MatrixPlatform\Columns\Options\Option;
@@ -21,16 +22,17 @@ class ManipulationLogService {
     /**
      * @return array<string, mixed>
      */
-    public function query(string $prefix, int $id, int $page, int $size): array {
+    public function query(string $prefix, mixed $id, int $page, int $size): array {
         $class = $this->resolver->permit($prefix, 'query');
 
-        $this->resolver->visible($prefix, $class, $id);
-
         $model = new $class();
+        $key = $this->key($model, $id);
+
+        $this->resolver->visible($prefix, $class, $key);
 
         $query = ManipulationLog::query()
             ->where('data_type', $model->getTable())
-            ->where('data_id', $id)
+            ->where('data_id', $key)
             ->orderByDesc('id');
 
         $total = $query->count();
@@ -55,6 +57,16 @@ class ManipulationLogService {
         });
 
         return ['rows' => $rows, 'options' => $this->options($model, $logs), 'pagination' => ['page' => $page, 'size' => $size, 'total' => $total]];
+    }
+
+    private function key(Model $model, mixed $id): int|string {
+        if ($model->getKeyType() === 'int') {
+            $key = filter_var($id, FILTER_VALIDATE_INT);
+
+            return $key === false ? invalid('id', 'integer') : $key;
+        }
+
+        return is_string($id) && (!in_array($model->getKeyName(), $model->uniqueIds(), true) || Str::isUuid($id)) ? $id : invalid('id', 'in');
     }
 
     /**
