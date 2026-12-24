@@ -845,7 +845,7 @@ class CityController extends CrudController {
 - **只有 `use StagesChildren` 的 controller 才有暫存模式**,也才會註冊下面四支端點。trait 覆寫 `CrudController` 的 `persist()`(`insert()` / `update()` 的寫入掛點),所以父 controller 自己覆寫 `insert()` / `update()` 並呼叫 `parent::` 時照樣會處理暫存子項目。
 - **編輯頁(`get`)與新增頁(`new`)的回應帶 `staged`**,依 `staged()` 的宣告順序列出 `[{ name, title }]`,`title` 是子資源前綴選單節點的標題(沒有節點時為 `null`)。trait 為此覆寫 `CrudController` 的 `prepare()`。前端用它把暫存子清單放進表單的欄位設定,排好的位置與欄位一起存在同一份 preference(`column:{key}-edit`)裡。
 - **宣告的是子資源前綴,不是 class。** 框架用 `ActionRoutes::controller($prefix)` 找出掛在這個前綴上的子 controller,權限也用同一個前綴檢查(`AdminPermission::permits($prefix, $tag)`)。子 controller 必須用 `ActionRoutes::mount()` 掛上、不是 standalone,且子 model 的 metadata 要有父層(外鍵靠它推導),否則丟 `invalid-staged-child`。key 與父表單欄位同名會丟 `staged-key-conflict`(存檔時 body 會互相覆蓋)。這兩項只在用到暫存模式時才檢查:打下面四支端點,或存檔的 body 帶了宣告的 key。
-- **子 service 一律由子 controller 的 `onInsert()` / `onUpdate()` / `onDelete()` / `onSort()` 建立**,子資源原本的欄位與 guard 都沿用。params 是父路由參數去掉 `id`,加上 `[外鍵 => 父 id]`;新增頁沒有父 id,不放外鍵。
+- **子 service 一律由子 controller 的 `onNew()` / `onInsert()` / `onUpdate()` / `onDelete()` / `onSort()` 建立**,子資源原本的欄位與 guard 都沿用。params 是父路由參數去掉 `id`,加上 `[外鍵 => 父 id]`;新增頁沒有父 id,不放外鍵。
 - **編輯頁的既有子列用子 controller 的 `onUpdate()` 讀取:套用 scope,不跑 guard。** guard 是寫入規則,讀取時不執行,所以靠 guard 補的虛擬欄位在子表格裡會是空的;要顯示衍生值,在 `onUpdate()` 用 `scope()` 加 `addSelect` 子查詢,在 SQL 裡算出來。
 - **子 controller 覆寫的 `insert()` / `update()` 不會被呼叫**,框架只呼叫 service。副作用請掛在 guard 或父 controller 的 `afterStaged()`。父 controller 覆寫 `insert()` / `update()` 而不呼叫 `parent::` 的話,暫存子項目也不會被處理。
 - **子資源的 options、guard、`onX` 不可依賴 `request()` 讀子資源的路由參數。** 暫存模式下的 request 是父資源的路由(`city/5/update`),`request()->route('city_id')` 是 `null`,而且不會報錯。需要父資料時改讀 `app(StagedContext::class)`:`parent` 是父表單目前的值(端點的 body `parent`;存檔時是父 body 去掉暫存 key),`model` 是父 model(編輯頁,或存檔時剛寫好的父資料;新增頁的端點是 `null`)。
@@ -865,7 +865,7 @@ class CityController extends CrudController {
 
 - `id` 只在針對既有子列時帶:讀欄位時回傳那一列的 `onUpdate()` 欄位,驗證時走 update;不帶就是新列,用 `onInsert()` 欄位。
 - `data` 用來決定 variant / composite 欄位要展開哪一型(`Variants::type()` 收到的 input)。
-- 欄位端點回 `{ title, sortable, abilities, columns, rows }`:`title` 是子資源前綴的選單標題,`sortable` 照子 controller 的 `$sortable`,`abilities` 是 `{ insert, update, delete }` 三個布林(見下方「子資源自訂寫入」;沒實作時三項都是 `true`),`columns` 與 `new` / `get` 的 `columns` 同形,`rows` 是既有子列的表單格式資料(同 `get` 的 `data`,含 composite 攤平;子資源可排序時依 `ranking`、再依主鍵排序),新增頁固定是 `[]`。
+- 欄位端點回 `{ title, sortable, abilities, columns, rows }`,不帶 `id` 時另回 `data`(新列的預設值,由子 controller 的 `onNew()` 與 model 的 `$attributes` 決定,同 `new` 的 `data`,只含表單欄位):`title` 是子資源前綴的選單標題,`sortable` 照子 controller 的 `$sortable`,`abilities` 是 `{ insert, update, delete }` 三個布林(見下方「子資源自訂寫入」;沒實作時三項都是 `true`),`columns` 與 `new` / `get` 的 `columns` 同形,`rows` 是既有子列的表單格式資料(同 `get` 的 `data`,含 composite 攤平;子資源可排序時依 `ranking`、再依主鍵排序),新增頁固定是 `[]`。
 - 編輯頁另回 `list: { columns, sorting }`,是子資源列表信封(`list` 端點)的同名欄位,前端用來畫表頭(與子列表頁相同的欄位)。列表用子 controller 的 `onList()` 準備,params 同上、不分頁(`size: 0`),page / row actions 一律清空不用。列表列的值依主鍵併入 `rows` 的每一列:表單格式原樣保留,列表值補上,同名鍵以表單值為準(表單值是存檔要送的)。新增頁沒有父 id,查不了列表,不回 `list`,前端改用表單欄位畫表格。
 - validate 流程比照 `insert` / `update`(驗證、`assign`、guard),只是不 `save()`,而且整段在一個 savepoint 裡最後一律 rollback(雲端硬碟參照會寫 `base_file`)。新增頁沒有父 id,不 attach,guard 看到的外鍵是 `null`。通過回 `[]`,失敗是一般的 422;帶 `fields` 的其他 `ServiceException` 也改成 422 `validation-failed`,`fields` 原樣保留。子 controller 實作 `WritesStagedRows` 時,編輯頁的 validate 改成實際寫入後 rollback,並回傳試算資料(見下方)。
 

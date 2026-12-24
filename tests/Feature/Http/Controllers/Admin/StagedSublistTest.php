@@ -20,6 +20,7 @@ use Tests\Stubs\StagedGadget;
 use Tests\Stubs\StagedGadgetController;
 use Tests\Stubs\StagingWidgetController;
 use Tests\Stubs\StubDeclaration;
+use Tests\Stubs\TestBannerFields;
 use Tests\Stubs\TestHeaderFields;
 use Tests\Stubs\TestMenuTypeResolver;
 use Tests\Stubs\TestSocialFields;
@@ -187,6 +188,18 @@ class StagedSublistTest extends FeatureTestCase {
         $response->assertJsonPath('data.rows.0.attachments__caption__en', 'en caption');
         $response->assertJsonPath('data.rows.0.attachments__image', null);
         $response->assertJsonPath('data.sortable', false);
+    }
+
+    public function test_the_form_of_a_new_row_carries_its_defaults(): void {
+        $this->useVariants(['stub-gadget' => ['driver' => TestMenuTypeResolver::class, 'header' => TestBannerFields::class]]);
+
+        $widget = $this->widget('Alpha');
+        $gadget = $this->gadget($widget, 'Banner');
+        $expected = ['title' => null, 'attachments__layout' => 'wide', 'attachments__image' => null];
+
+        $this->admin('admin/widget/staged/gadgets')->assertJsonPath('data.data', $expected);
+        $this->admin("admin/widget/{$widget->id}/staged/gadgets")->assertJsonPath('data.data', $expected);
+        $this->admin("admin/widget/{$widget->id}/staged/gadgets", ['id' => $gadget->id])->assertJsonMissingPath('data.data');
     }
 
     public function test_the_form_expands_the_variant_chosen_by_the_submitted_data(): void {

@@ -389,6 +389,20 @@ abstract class CrudService {
         return array_get_value($preference, "column:{$this->subject->key($this->prefix())}-edit");
     }
 
+    /**
+     * @return array{Model, Form}
+     */
+    protected function fresh(mixed $input): array {
+        $model = $this->model->newInstance();
+        $foreign = $this->foreign();
+
+        if ($foreign !== null && array_get_value($this->params, $foreign) !== null) {
+            $this->attach($model);
+        }
+
+        return [$model, $this->expandComposites($input, $model)];
+    }
+
     protected function heading(): string {
         $title = $this->title();
 

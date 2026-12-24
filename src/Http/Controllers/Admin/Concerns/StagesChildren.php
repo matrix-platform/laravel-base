@@ -54,7 +54,9 @@ trait StagesChildren {
 
         $rows = array_map(fn (array $row): array => $this->stagedListed($row, $listing['rows'], $key), $rows);
 
-        return [...$this->stagedForm($child, $prefix, $columns, $rows, $parent), 'list' => Arr::only($listing, ['columns', 'sorting'])];
+        $form = [...$this->stagedForm($child, $prefix, $columns, $rows, $parent), 'list' => Arr::only($listing, ['columns', 'sorting'])];
+
+        return $id === null ? [...$form, 'data' => $this->stagedValues($child, $prefix, $request, $foreign, $parent)] : $form;
     }
 
     /**
@@ -109,7 +111,7 @@ trait StagesChildren {
 
         $columns = $this->stagedInserter($child, $prefix, $request, $foreign, null)->form($request->input('data'));
 
-        return $this->stagedForm($child, $prefix, $columns, [], null);
+        return [...$this->stagedForm($child, $prefix, $columns, [], null), 'data' => $this->stagedValues($child, $prefix, $request, $foreign, null)];
     }
 
     /**
@@ -524,6 +526,13 @@ trait StagesChildren {
 
             throw $exception;
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function stagedValues(CrudController $child, string $prefix, Request $request, string $foreign, ?Model $parent): array {
+        return $child->onNew($child->service(NewService::class, $prefix, $this->stagedParams($request, $foreign, $parent)))->values($request->input('data'));
     }
 
 }

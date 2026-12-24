@@ -2,7 +2,6 @@
 
 namespace MatrixPlatform\Services\Admin\Crud;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 class InsertService extends CrudService {
@@ -42,20 +41,6 @@ class InsertService extends CrudService {
         $this->store($form, $model, $input);
 
         return ['id' => $model->getKey()];
-    }
-
-    /**
-     * @return array{Model, Form}
-     */
-    private function fresh(mixed $input): array {
-        $model = $this->model->newInstance();
-        $foreign = $this->foreign();
-
-        if ($foreign !== null && array_get_value($this->params, $foreign) !== null) {
-            $this->attach($model);
-        }
-
-        return [$model, $this->expandComposites($input, $model)];
     }
 
 }
