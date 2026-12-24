@@ -233,6 +233,22 @@ class StagedRowWritersTest extends FeatureTestCase {
         $this->admin("admin/widget/{$locked->id}/staged/gadgets")->assertJsonPath('data.abilities', $all);
     }
 
+    public function test_a_record_that_is_not_editable_offers_no_writable_column_and_no_staged_ability(): void {
+        $closed = $this->widget('Closed');
+        $open = $this->widget('Open');
+        $none = ['insert' => false, 'update' => false, 'delete' => false];
+        $writable = fn (Widget $widget): array => array_filter(array_column($this->admin("admin/widget/{$widget->id}")->json('data.columns'), 'writable', 'name'));
+
+        $this->assertSame([], $writable($closed));
+        $this->assertArrayHasKey('title', $writable($open));
+
+        foreach (['trinkets', 'gadgets'] as $key) {
+            $this->admin("admin/widget/{$closed->id}/staged/{$key}")
+                ->assertJsonPath('data.abilities', $none)
+                ->assertJsonPath('data.sortable', false);
+        }
+    }
+
     public function test_abilities_do_not_block_saving(): void {
         $widget = $this->widget('Locked');
         $trinket = $this->trinket($widget, 'old');

@@ -27,6 +27,10 @@ class StagingWidgetController extends WidgetController {
         self::$hooks[] = ['after', $key];
     }
 
+    protected function editable(Model $model): bool {
+        return $model->getAttribute('title') !== 'Closed';
+    }
+
     protected function onUpdate(UpdateService $service): UpdateService {
         return parent::onUpdate($service)->scope(fn (Builder $query) => $query->where('title', '!=', 'hidden'));
     }

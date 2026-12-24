@@ -680,6 +680,18 @@ controller 覆寫 `visibility()` 回傳一個套在查詢上的 closure(不限�
 
 遞迴模型(上層關聯指向自己,例如 `Menu`)另有一條固定規則,不必自己寫:`$standalone = true` 的 controller 只看根節點,其餘只看子節點。
 
+#### 整筆唯讀
+
+有些資料到了某個狀態就不能再改(例如已過帳的單據)。controller 覆寫 `editable()`,依資料回答這一筆的表單能不能改,預設一律可以:
+
+```php
+protected function editable(Model $model): bool {
+    return $model->getAttribute('status') === 'draft';
+}
+```
+
+回 `false` 時,`get` 的 `columns[]` 全部是 `writable: false`,[暫存子項目](#暫存子項目)的 `abilities` 三項與 `sortable` 都是 `false`,前端據此停用輸入框、隱藏子列的按鈕。這與有哪些動作無關:動作按鈕仍由 `onGet()` 的 `actions()` 決定。**它只決定畫面,不擋寫入**,真正的限制要寫在 model 或 guard。
+
 #### 寫入路徑與 guard
 
 每條寫入路徑各自由一個 `onXxx()` 建立 service,**guard 不會跨路徑沿用**——只掛在 `onUpdate()` 的規則,匯入、複製、拖曳上下架、排序都擋不住。新增、修改、匯入共用的規則掛在 **`writing()`**:預設的 `onInsert()`、`onUpdate()`、`onImport()` 都會呼叫它,所以掛在這裡的 guard 三條路徑(含暫存子項目的存檔)都會跑;只屬於某一條路徑的規則才掛在對應的 `onXxx()`。
@@ -919,7 +931,7 @@ class AreaController extends CrudController implements WritesStagedRows {
 
 - **id 一律由框架傳入**(body 的 `rows[].id`、`delete`),父 model 從 `StagedContext::model` 取。`$row` 是 body 原樣的列資料,欄位驗證要自己做(例如呼叫 `invalid()`)。
 - **validate**:編輯頁在一個 savepoint 裡呼叫 `stagedInsertRow()` / `stagedUpdateRow()`,最後一律 rollback;after-commit 的事件隨 savepoint 丟棄,不會寄信。rollback 前用子 controller 的 `onUpdate()` 重新查出寫好的那一列(所以 join 的欄位也有值),轉成和欄位端點 `rows` 同格式的單列資料,再用 `onList()` 的列表查出同一列併入列表值(規則同欄位端點的 `rows`)後回傳,前端合併進暫存列,用來顯示金額這類由後端算出的值。寫入方法丟出帶 `fields` 的 `ServiceException`(例如 409 `out-of-stock`)時,validate 一律改回 422 `validation-failed`,`fields` 原樣保留(只驗一列,不加 key 前綴),與存檔的行為一致。
-- **abilities**:只在編輯頁由 `stagedAbilities($parent)` 決定,給前端隱藏按鈕用;新增頁三項都是 `true`。存檔時**不**據此擋,後端靠權限 tag 與各列自己的業務檢查。
+- **abilities**:只在編輯頁由 `stagedAbilities($parent)` 決定,給前端隱藏按鈕用;新增頁三項都是 `true`;上層資料[不能編輯](#整筆唯讀)時三項都是 `false`。存檔時**不**據此擋,後端靠權限 tag 與各列自己的業務檢查。
 - **權限 tag**:`stagedPermissionTag()` 收到 `insert` / `update` / `delete`,回傳要檢查的子資源選單 tag。沒實作介面時就是原本的 tag。
 
 `data-not-found`(id 不屬於這個父資料)、`invalid-drive-file` 這類不屬於欄位驗證的錯誤不改寫 key,整筆直接失敗,照一般錯誤回應。

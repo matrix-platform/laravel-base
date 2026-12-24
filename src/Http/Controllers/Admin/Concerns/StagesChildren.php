@@ -306,10 +306,12 @@ trait StagesChildren {
      * @return array<string, mixed>
      */
     private function stagedForm(CrudController $child, string $prefix, array $columns, array $rows, ?Model $parent): array {
+        $editable = $parent === null || $this->editable($parent);
+
         return [
             'title' => $this->stagedTitle($prefix),
-            'sortable' => $child->sortable(),
-            'abilities' => $child instanceof WritesStagedRows && $parent !== null ? $child->stagedAbilities($parent) : ['insert' => true, 'update' => true, 'delete' => true],
+            'sortable' => $editable && $child->sortable(),
+            'abilities' => $editable && $child instanceof WritesStagedRows && $parent !== null ? $child->stagedAbilities($parent) : ['insert' => $editable, 'update' => $editable, 'delete' => $editable],
             'columns' => $columns,
             'rows' => $rows
         ];

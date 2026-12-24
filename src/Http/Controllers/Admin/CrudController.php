@@ -152,7 +152,7 @@ abstract class CrudController extends BaseController {
      */
     #[Action('{id}')]
     public function get(Request $request): array {
-        return $this->onGet($this->service(GetService::class))->get($this->identifier($request));
+        return $this->onGet($this->service(GetService::class)->editable($this->editable(...)))->get($this->identifier($request));
     }
 
     public function historyVisible(int $id): bool {
@@ -242,6 +242,13 @@ abstract class CrudController extends BaseController {
         $service = $this->onUpdate($this->service(UpdateService::class)->movable($this->movable));
 
         return $this->persist($request, fn (): array => $service->update($this->identifier($request), $request->all()));
+    }
+
+    /**
+     * Whether the form of this record takes changes at all; it shows, it does not refuse a write.
+     */
+    protected function editable(Model $model): bool {
+        return true;
     }
 
     /**
