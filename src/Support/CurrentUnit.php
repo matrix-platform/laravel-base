@@ -2,6 +2,7 @@
 
 namespace MatrixPlatform\Support;
 
+use Closure;
 use MatrixPlatform\Models\Builders\BaseBuilder;
 use MatrixPlatform\Models\UserUnit;
 
@@ -32,7 +33,7 @@ class CurrentUnit {
     }
 
     public function known(): ?int {
-        return actor()->user() === null ? null : $this->state()[0];
+        return $this->state === null && actor()->user() === null ? null : $this->state()[0];
     }
 
     public function required(): bool {
@@ -57,6 +58,22 @@ class CurrentUnit {
         $id = $this->id();
 
         return $id === null ? [] : app(UnitTree::class)->subtree($id);
+    }
+
+    /**
+     * @template T
+     * @param Closure(): T $callback
+     * @return T
+     */
+    public function within(int $unit, Closure $callback): mixed {
+        $previous = $this->state;
+        $this->state = [$unit, null];
+
+        try {
+            return $callback();
+        } finally {
+            $this->state = $previous;
+        }
     }
 
     private function header(): ?string {

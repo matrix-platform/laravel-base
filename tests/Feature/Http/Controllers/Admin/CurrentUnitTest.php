@@ -7,9 +7,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Testing\TestResponse;
 use MatrixPlatform\Models\Group;
 use MatrixPlatform\Models\GroupUnit;
+use MatrixPlatform\Models\ManipulationLog;
 use MatrixPlatform\Models\Unit;
 use MatrixPlatform\Models\User;
 use MatrixPlatform\Models\UserUnit;
+use MatrixPlatform\Support\CurrentUnit;
+use RuntimeException;
 use Tests\Factories\GroupFactory;
 use Tests\Factories\UserFactory;
 use Tests\FeatureTestCase;
@@ -142,6 +145,35 @@ class CurrentUnitTest extends FeatureTestCase {
         $this->assertSame([], $this->send($user, 'admin/auth/units')->json('data'));
         $this->send($user, 'admin/unit')->assertJsonPath('success', true);
         $this->send($user, 'admin/auth/profile')->assertJsonPath('data.unit', null);
+    }
+
+    public function test_the_host_can_set_the_unit_of_work_without_a_back_office_user(): void {
+        request()->headers->set('Matrix-Unit', (string) $this->taichung->id);
+
+        $current = app(CurrentUnit::class);
+
+        $inside = $current->within($this->taipei->id, function () use ($current): array {
+            $outer = [$current->id(), $current->known(), $current->required()];
+            $inner = $current->within($this->north->id, fn (): ?int => $current->id());
+
+            $this->unit(null, 'made within', 900);
+
+            return [...$outer, $inner, $current->id()];
+        });
+
+        $this->assertSame([$this->taipei->id, $this->taipei->id, false, $this->north->id, $this->taipei->id], $inside);
+        $this->assertNull($current->known());
+        $this->assertSame($this->taipei->id, ManipulationLog::query()->orderByDesc('id')->firstOrFail()->unit_id);
+    }
+
+    public function test_the_previous_unit_returns_when_the_work_fails(): void {
+        $current = app(CurrentUnit::class);
+        $work = function (): void {
+            throw new RuntimeException('failed');
+        };
+
+        $this->assertThrows(fn () => $current->within($this->taipei->id, $work), RuntimeException::class);
+        $this->assertNull($current->known());
     }
 
 }

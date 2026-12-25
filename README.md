@@ -1636,7 +1636,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 | `base_group` | 後台群組 |
 | `base_group_unit` | 群組在某個單位多加的權限(`permissions`),在該單位與它底下的單位有效,只能增加不能減少。刪除群組或單位時一起刪除。`matrix.units` 開啟時,群組表單多一個暫存子清單 `units`(子資源 `group/{group_id}/unit`),同一個單位只能列一次 |
 | `base_mail_log` | 郵件佇列與寄送結果 |
-| `base_manipulation_log` | 稽核軌跡(誰改了哪一列的哪個欄位;model 不能修改或刪除既有列)。`endpoint` 記寫入當下的請求路徑(不含前導 `/`,例如 `admin/order/5/update`);console 指令與 queue worker 記 `null`,但在 HTTP 請求裡以 `sync` queue 執行的 job 記的是那個請求的路徑。沒有獨立的「來源」欄位,要分後台／前台／排程就依前綴與操作者身分自己推。`unit_id` 記寫入當下的目前單位(`matrix.units` 開啟、有後台帳號、而且目前單位解析得出來時才有值;解析不出來時記 `null`,不會擋下寫入) |
+| `base_manipulation_log` | 稽核軌跡(誰改了哪一列的哪個欄位;model 不能修改或刪除既有列)。`endpoint` 記寫入當下的請求路徑(不含前導 `/`,例如 `admin/order/5/update`);console 指令與 queue worker 記 `null`,但在 HTTP 請求裡以 `sync` queue 執行的 job 記的是那個請求的路徑。沒有獨立的「來源」欄位,要分後台／前台／排程就依前綴與操作者身分自己推。`unit_id` 記寫入當下的目前單位(宿主以 `within()` 指定時就是該單位;否則 `matrix.units` 開啟、有後台帳號、而且目前單位解析得出來時才有值。解析不出來時記 `null`,不會擋下寫入) |
 | `base_member` | 前台會員 |
 | `base_member_log` | 會員行為紀錄 |
 | `base_menu` | 可線上維護的選單資料 |
@@ -1763,6 +1763,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 - **帶了 header**:不是可選擇的單位就回 403 `unit-denied`。
 - **沒帶 header**:可選擇的單位只有一個就直接用它;一個都沒有時沒有目前單位,只有不分單位的群組與權限有效;不只一個時,用到權限的請求回 `unit-required`,`admin/auth/profile` 則回 `unit_required: true` 與空的選單。
 - 目前單位在第一次用到時才解析(例如 `permission-api` 檢查權限時),所以登入、`admin/auth/units` 這些不檢查權限的端點不需要帶 header。宿主要取目前單位用 `app(CurrentUnit::class)`:`id()`、`lineage()`(從根到目前單位)、`subtree()`(目前單位與它底下的單位)。
+- **由宿主指定目前單位**:`app(CurrentUnit::class)->within($unit, $callback)` 在 callback 期間固定用這個單位,不看 header 也不檢查可選擇的單位,結束(含丟出例外)後還原。`selectable()` 不受影響。用在宿主自己知道單位、但請求沒有 header 或沒有後台帳號的工作;期間寫入的稽核軌跡 `unit_id` 就是這個單位。
 - 前端把選擇存在各分頁自己的 `sessionStorage`,所以兩個分頁可以在不同單位。
 - 單位樹(`UnitTree`)每個請求只讀一次資料表。`Unit` 存檔、刪除後會丟掉這份快取,同一個請求裡再用到時重新讀取,所以先建單位再查它的上下層(例如匯入資料時)拿到的是新的樹。已經解析過的目前單位與可選擇的單位不會跟著重算。
 - `User::groupIds()`、`groups()`、`inGroup()` 可以帶單位:帶單位時是在該單位有效的群組(不分單位的加上該單位與上層單位的指派);不帶時是帳號在任何單位有的群組聯集。雲端硬碟的群組資料夾用不帶單位的版本,所以只在某個單位被指派的群組,也能使用它的資料夾。`matrix.units` 關閉時兩者都只看 `base_user.group_ids`。
