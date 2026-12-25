@@ -651,6 +651,8 @@ closure 拿到的 `$filter` 是前端送來的條件,`op` 已確認在宣告的 
 
 **要調整「編輯欄位」這一半,覆寫 `optionals()`。** 它預設回傳編輯欄位,清單與匯出的欄位池都從它來,例如改掛列表用的選項來源(`['name' => 'staff_id', 'options' => …]`)或補進稽核欄位:`return [...parent::optionals(), 'update_time'];`。稽核欄位(`Definitions::auditings()`)雖然帶 `section: 'other'`,由 `optionals()` 明確放入時仍會進欄位池(`default` 為 `false`,使用者自行勾選才顯示);其他有區塊的欄位照舊排除。這個例外**只認本表的稽核欄位**:經由關聯取值的(例如 `order_create_time=order.create_time`)一樣帶區塊而被排除,要顯示就放進 `$lists`(清單欄位一律保留,但會預設顯示)。`creator_id` / `updater_id` 放進來只會是裸 ID,要顯示帳號請用 `creator=creator.username`。
 
+**不能篩選的虛擬欄位(`op` 為 `null`)與帶區塊的欄位預設不進欄位池;要讓使用者自行勾選,標 `'optional' => true`。** 例如即時計算的人數 `['name' => '+waiting_count', 'type' => 'integer', 'op' => null, 'optional' => true]`,或上架時間換個名稱 `['name' => 'enabled_from=enable_time', 'optional' => true]`(清單會拿掉原名的上下架欄位)。
+
 **匯出沿用同一個欄位池。** 篩選與排序只接受欄位池裡的欄位;只出現在 `$exports` 的欄位只輸出、不能篩選或排序(否則 `$exports` 列了 `$hidden` 欄位時,可以用篩選或排序推出值)。查詢只 select 輸出欄位與實際用到的篩選、排序欄位,所以 `cell()` 回呼拿到的那一列也只有這些欄位。輸出欄位:有宣告 `$exports` 就用 `$exports`;否則請求帶了 `columns: [...]` 且與欄位池有交集,就輸出交集、順序照請求(前端傳目前畫面上顯示的欄位);否則輸出清單欄位,順序照清單欄位。
 
 #### 大量匯出
@@ -660,6 +662,7 @@ closure 拿到的 `$filter` 是前端送來的條件,`op` 已確認在宣告的 
 - **背景工作以發出請求的人執行**:還原帳號與當時的目前單位(`Matrix-Unit`)後,重新向該資源的 controller 取 `onExport()` 設定好的 `ExportService`,所以 `visibility()`、model 的 global scope、`cell()` 與欄位設定都和直接匯出一樣。資源後來被拿掉、使用者失去那個單位的權限,工作會標為失敗。worker 被終止或逾時時,佇列之後也會把還停在排隊或執行中的匯出標為失敗。
 - **記憶體固定**:用 PostgreSQL 的伺服器端游標每次取 2,000 列(Laravel 的 `cursor()` 在 pdo_pgsql 會先把整個結果讀進記憶體);關鍵字查詢欄位的名稱每批查一次。直接匯出也走同一條路。
 - **檔案**:以 openspout 串流寫成 xlsx,所有值都寫成文字(編號開頭的 0、長數字原樣保留,`=` 開頭的值不會變成公式);超過 1,048,575 列時接著開新工作表(`Data 2`、`Data 3`…),每張都有表頭。寫完放到 `matrix.export-disk` 的 `exports/{id}.xlsx`。
+- **指定工作表**:`onExport()` 裡呼叫 `workbook($sheet, $title)`,直接匯出改成有格式的檔案:日期、數字寫成真正的日期與數字,表頭粗體加自動篩選,多值以「、」分隔,工作表用 `$sheet` 命名,檔名是 `{$title}_YYYYMMDD_HHmm.xlsx`。背景匯出不套用。
 - **「我的匯出」**:`POST admin/user/exports` 列出自己在保留期限(`matrix.export-retention-days`)內的匯出(`id`、`title`、`status`:`queued` / `running` / `done` / `failed`、`row_count`、`create_time`);`GET admin/user/exports/{id}/download` 只下載自己的、已完成的那一筆,其餘一律 404(不走信封)。
 - **不用背景工作**:`matrix.export-queue` 設 `false`,匯出一律直接回資料;`admin/auth/profile` 的 `exports` 跟著是 `false`,前端據此隱藏「我的匯出」。
 - **宿主要做的**:佇列 worker 要在跑(用預設的連線與佇列);排程每天跑 `matrix:prune-exports`(見[註冊排程](#8-註冊排程如果要用訊息token-清理或大量匯出))。

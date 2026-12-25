@@ -886,7 +886,9 @@ abstract class CrudService {
     }
 
     private function listable(ParsedColumn $parsed, Column $column): bool {
-        if (($column->virtual && $column->op === null) || ($column->section !== null && !$this->auditing($column)) || !Presentation::listable($column->presentation)) {
+        $concealed = ($column->virtual && $column->op === null) || ($column->section !== null && !$this->auditing($column));
+
+        if (($concealed && !$parsed->optional) || !Presentation::listable($column->presentation)) {
             return false;
         }
 

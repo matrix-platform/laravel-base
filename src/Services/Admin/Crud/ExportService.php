@@ -32,6 +32,8 @@ class ExportService extends CrudService {
      */
     private array $cells = [];
 
+    private ?string $fileTitle = null;
+
     /**
      * @var list<string|array<string, mixed>>
      */
@@ -58,6 +60,8 @@ class ExportService extends CrudService {
     private array $searchable = [];
 
     private bool $selectable = false;
+
+    private ?string $sheet = null;
 
     /**
      * @var list<string>
@@ -90,7 +94,7 @@ class ExportService extends CrudService {
     }
 
     /**
-     * @return array{title: string, columns: list<array<string, mixed>>, rows: list<array<string, string>>}
+     * @return array{title: string, columns: list<array<string, mixed>>, rows: list<array<string, string>>, sheet?: string}
      */
     public function export(mixed $input): array {
         $values = is_array($input) ? $input : [];
@@ -102,7 +106,8 @@ class ExportService extends CrudService {
         }
 
         return [
-            'title' => $this->heading(),
+            'title' => $this->fileTitle === null ? $this->heading() : $this->fileTitle,
+            ...($this->sheet === null ? [] : ['sheet' => $this->sheet]),
             'columns' => array_map(fn (array $field): array => [...$this->shape($field['column']), 'name' => $field['name'], 'title' => $field['title']], $fields),
             'rows' => $rows
         ];
@@ -151,6 +156,16 @@ class ExportService extends CrudService {
     }
 
     /**
+     * Ask for a typed workbook: numbers and dates become real cells, under a styled header, on a sheet of the given name.
+     */
+    public function workbook(string $sheet, string $title): static {
+        $this->sheet = $sheet;
+        $this->fileTitle = $title;
+
+        return $this;
+    }
+
+    /**
      * @param array<string, mixed> $input
      */
     public function write(array $input, ExportWriter $writer): int {
@@ -175,7 +190,7 @@ class ExportService extends CrudService {
         }
 
         if ($column->presentation === Presentation::MultiSelect || ($column->options !== null && is_array($value))) {
-            return implode(', ', array_map(fn (mixed $item): string => $this->label($item, $column->name), $this->many($value)));
+            return implode($this->sheet === null ? ', ' : '、', array_map(fn (mixed $item): string => $this->label($item, $column->name), $this->many($value)));
         }
 
         if ($column->options !== null) {

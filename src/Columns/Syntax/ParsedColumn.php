@@ -35,7 +35,8 @@ class ParsedColumn {
         public readonly ?string $title,
         public readonly ?ColumnType $type,
         public readonly bool $virtual,
-        public readonly ?Closure $assign = null
+        public readonly ?Closure $assign = null,
+        public readonly bool $optional = false
     ) {}
 
 }

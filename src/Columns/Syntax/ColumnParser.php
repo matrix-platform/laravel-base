@@ -101,7 +101,8 @@ class ColumnParser {
             $this->text(array_get_value($given, 'title')),
             $type === null ? null : ColumnType::tryFrom($type),
             $virtual,
-            $assign instanceof Closure ? $assign : null
+            $assign instanceof Closure ? $assign : null,
+            array_get_value($given, 'optional') === true
         );
     }
 

@@ -899,6 +899,16 @@ class CrudControllerTest extends FeatureTestCase {
         $response->assertJsonPath('data.rows.0.trinkets_count', '1');
     }
 
+    public function test_a_workbook_export_names_its_sheet_and_file(): void {
+        $export = app(WidgetController::class)
+            ->exporter('admin/widget', [])
+            ->workbook('Widgets', 'Widgets of Alpha')
+            ->export([]);
+
+        $this->assertSame(['title' => 'Widgets of Alpha', 'sheet' => 'Widgets'], array_intersect_key($export, ['title' => true, 'sheet' => true]));
+        $this->assertArrayNotHasKey('sheet', $this->admin('admin/widget/export')->json('data'));
+    }
+
     /**
      * @return array<string, array{array<string, mixed>}>
      */
@@ -992,6 +1002,32 @@ class CrudControllerTest extends FeatureTestCase {
 
         $this->assertSame(['title', 'update_time'], array_column($columns, 'name'));
         $this->assertSame([true, false], array_column($columns, 'default'));
+    }
+
+    public function test_an_optional_column_that_cannot_be_searched_is_offered_only_when_marked(): void {
+        app(MetadataRegistry::class)->register(Gizmo::class, new StubDeclaration(new Metadata('gizmo'), ['title' => Definition::text()]));
+
+        Gizmo::forceCreate(['title' => 'Alpha']);
+
+        $names = fn (array $column): array => array_column(
+            (new class($column) extends GizmoController {
+
+                /**
+                 * @param array<string, mixed> $column
+                 */
+                public function __construct(private readonly array $column) {}
+
+                protected function optionals(): array {
+                    return [...parent::optionals(), $this->column];
+                }
+
+            })->exporter('admin/gizmo', [])->workbook('Gizmos', 'Gizmos')->export(['columns' => ['title', 'score']])['columns'],
+            'name'
+        );
+        $score = ['name' => '+score', 'type' => 'integer', 'op' => null];
+
+        $this->assertSame(['title'], $names($score));
+        $this->assertSame(['title', 'score'], $names([...$score, 'optional' => true]));
     }
 
     public function test_the_optionals_hook_widens_the_export_pool(): void {
