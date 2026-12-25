@@ -26,9 +26,6 @@ class ExportJob implements ShouldQueue {
         $this->afterCommit();
     }
 
-    /**
-     * Called by the queue when the worker was killed or timed out, which leaves handle() no chance to say so.
-     */
     public function failed(?Throwable $exception): void {
         $export = Export::query()->find($this->id);
 

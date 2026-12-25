@@ -5,19 +5,12 @@ namespace MatrixPlatform\Support;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
 
-/**
- * Keeps the settings their style bundle marks as secret encrypted in the database.
- */
 class Secrets {
 
     private const PREFIX = 'matrix-sealed:';
 
     public function __construct(private Resources $resources) {}
 
-    /**
-     * Only what the packages declare counts: reading the overrides here would keep the rows from before the save for the
-     * rest of the request.
-     */
     public function declared(string $bundle, string $key): bool {
         foreach ([$bundle, explode('/', $bundle, 2)[0]] as $name) {
             $style = $this->resources->getDefaults("style/{$name}");
@@ -32,7 +25,7 @@ class Secrets {
 
     /**
      * @param array<string, mixed> $data
-     * @param array<string, mixed> ...$stored The rows as the table holds them: what they keep encrypted is masked even if no longer declared.
+     * @param array<string, mixed> ...$stored
      * @return array<string, mixed>
      */
     public function mask(string $bundle, array $data, array ...$stored): array {
@@ -48,8 +41,6 @@ class Secrets {
     }
 
     /**
-     * A secret the application key cannot decrypt reads as empty, so it can be entered again.
-     *
      * @param array<string, mixed> $data
      * @return array<string, mixed>
      */
@@ -65,7 +56,7 @@ class Secrets {
 
     /**
      * @param array<string, mixed> $data
-     * @param array<string, mixed> $stored The row as the table holds it: an unchanged secret keeps its ciphertext.
+     * @param array<string, mixed> $stored
      * @return array<string, mixed>
      */
     public function seal(string $bundle, array $data, array $stored = []): array {

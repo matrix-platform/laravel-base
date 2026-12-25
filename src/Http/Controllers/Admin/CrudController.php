@@ -244,9 +244,6 @@ abstract class CrudController extends BaseController {
         return $this->persist($request, fn (): array => $service->update($this->identifier($request), $request->all()));
     }
 
-    /**
-     * Whether the form of this record takes changes at all; it shows, it does not refuse a write.
-     */
     protected function editable(Model $model): bool {
         return true;
     }

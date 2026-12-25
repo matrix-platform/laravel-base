@@ -46,8 +46,6 @@ class NewService extends CrudService {
     }
 
     /**
-     * What the form of a new record starts with, also before its parent exists.
-     *
      * @return array<string, mixed>
      */
     public function values(mixed $input): array {

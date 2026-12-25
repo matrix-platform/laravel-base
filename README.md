@@ -206,7 +206,7 @@ return [
 php artisan migrate
 ```
 
-套件的 migration 檔名是 `0001_` 到 `0008_`,字串排序落在 Laravel 內建的 `0001_01_01_*` 之後、你自己的日期式 migration 之前。**你自己的表如果要用套件的主鍵慣例,順序不能反過來** —— `0001_foundation` 建立 `base_id` 與 `base_ranking` 兩個 sequence,你的 migration 必須排在它後面。
+套件的 migration 檔名是 `0001_` 到 `0010_`,字串排序落在 Laravel 內建的 `0001_01_01_*` 之後、你自己的日期式 migration 之前。**你自己的表如果要用套件的主鍵慣例,順序不能反過來** —— `0001_foundation` 建立 `base_id` 與 `base_ranking` 兩個 sequence,你的 migration 必須排在它後面。
 
 **驗證:** `base_user`、`base_group`、`base_auth_token` 等 27 張表與 `base_operator` 檢視表存在。
 
@@ -405,12 +405,12 @@ bundle 一律**扁平**:只有一層 key,key 本身可以含點,取值時當字�
 
 機密欄位的實際值**永遠不離開伺服器**——`data` 回傳的是遮罩 `••••••••`(沒設定過則是空字串),`default` 與 `placeholder` 一律空白。寫回時遮罩值代表「不變更」,送新值才覆寫,送空字串才清除。出貨已標的是 `gmail.password`、`telegram.bot-token`、`telegram.webhook-secret`、`webpush.private-key`、`mitake.password`、`google-translate.api-key`、`gemini-translate.api-key`、`ip2location-bin.download-token`、`ip2location-webservice.api-key`、`captcha-recaptcha.secret`、`captcha-turnstile.secret`;自訂 bundle 裡的憑證要自己標,**漏標的症狀是那把密鑰以明文出現在後台 API 回應、資料庫與稽核軌跡裡**。
 
-機密欄位在 `base_resource_override` 與 `base_preference` 裡以 `APP_KEY` 加密存放(資源快取裡也是密文),`cfg()`、`preference()` 與 model 讀到的都是解開的原值,稽核軌跡只記遮罩。是不是機密只看各套件檔案裡的型別表,寫進資料庫的型別表覆寫不算。
+機密欄位在 `base_resource_override` 與 `base_preference` 裡以 `APP_KEY` 加密存放(資源快取裡也是密文),`cfg()`、`preference()` 與 model 讀到的都是解開的原值,稽核軌跡只記遮罩。是不是機密只看各套件檔案裡的型別表,寫進資料庫的型別表覆寫不算;但資料庫裡已經加密的值,型別表之後不再標 `secret` 也照樣遮罩。
 
 - 加密之前就存在的明文照樣讀得到,下次存檔時才加密;既有的稽核軌跡不會回頭遮蔽。
 - `APP_KEY` 要跟資料庫備份分開另外保管。換金鑰時把舊的放進 `APP_PREVIOUS_KEYS`,舊值才讀得到;金鑰遺失時機密欄位讀成空字串並回報例外,其他設定不受影響,重新填寫即可。
 - 有值加密之後就不能直接退回沒有這項功能的版本,舊版會把密文當成密碼使用。
-- 自己的 model 要存同樣的設定時,實作 `HoldsSettings`、欄位 cast 用 `SealedSettings`,並覆寫 `redacted()` 遮蔽稽核軌跡。
+- 自己的 model 要存同樣的設定時,實作 `HoldsSettings`、欄位 cast 用 `SealedSettings`,並覆寫 `redacted()` 遮蔽稽核軌跡。`settingsBundle()` 依賴的欄位(例如 bundle 名稱)要先於設定欄位指派,加密時才知道哪些 key 是機密。
 
 **`driver` 與「機密會被送往的目的地」一律標 `readonly`**(`'readonly' => true`):出貨的 `driver`、`endpoint`、`host` 全部唯讀,驗證碼的 `action` 也是。遮罩擋得住讀,擋不住有人把 `endpoint` 改成自己的伺服器、等下一次呼叫把密鑰送過去;`driver` 改成 `NoneDriver` 等於關掉驗證碼,改壞了則連 Root 都登不進來。自訂 bundle 照同樣的原則標。標成唯讀之前已經從後台寫進 `base_resource_override` 的值仍然生效,只是後台改不動了,要清掉得直接改資料庫。
 
@@ -552,7 +552,7 @@ translatable 的子欄位就是一個 `translatable: true` 的普通 column,前�
 |---|---|---|
 | `page-data` | `base_page.data` | 頁面**沒有** `type` 欄位。通常回傳固定字串(全站共用一組欄位),或依 `path` 分流 |
 | `menu-data` | `base_menu.data` | 選單**沒有** `type` 欄位。依資料判斷,例如 `parent_id` 是否為 null(頂層與子層用不同欄位) |
-| `unit-data` | `base_unit.data` | 單位**沒有** `type` 欄位。依資料判斷,例如宿主在 `data` 記下它對應的公司或門市 |
+| `unit-data` | `base_unit.data` | 單位**沒有** `type` 欄位。依資料判斷,例如宿主在 `data` 記下它的層級 |
 | `block-data` | `base_block.data` | 內建 `BlockTypeResolver`:直接讀 `type` 欄位;`new` 時讀 body 的 `type` |
 | `block-item-data` | `base_block_item.data` | 內建 `BlockItemTypeResolver`:查父區塊的 `type`,但對到**另一組** `Variant`,不是父區塊那一組。要自訂 `driver` 時,回傳值必須等於(父)區塊的 `type`——驗證、列表與 `api/common/*` 一律直接用 `type` 取 `Variant`,回傳別的值會讓後台表單和它們對不上 |
 
@@ -659,7 +659,7 @@ closure 拿到的 `$filter` 是前端送來的條件,`op` 已確認在宣告的 
 
 - **背景工作以發出請求的人執行**:還原帳號與當時的目前單位(`Matrix-Unit`)後,重新向該資源的 controller 取 `onExport()` 設定好的 `ExportService`,所以 `visibility()`、model 的 global scope、`cell()` 與欄位設定都和直接匯出一樣。資源後來被拿掉、使用者失去那個單位的權限,工作會標為失敗。worker 被終止或逾時時,佇列之後也會把還停在排隊或執行中的匯出標為失敗。
 - **記憶體固定**:用 PostgreSQL 的伺服器端游標每次取 2,000 列(Laravel 的 `cursor()` 在 pdo_pgsql 會先把整個結果讀進記憶體);關鍵字查詢欄位的名稱每批查一次。直接匯出也走同一條路。
-- **檔案**:以 openspout 串流寫成 xlsx,所有值都寫成文字(條碼開頭的 0、長數字原樣保留,`=` 開頭的值不會變成公式);超過 1,048,575 列時接著開新工作表(`Data 2`、`Data 3`…),每張都有表頭。寫完放到 `matrix.export-disk` 的 `exports/{id}.xlsx`。
+- **檔案**:以 openspout 串流寫成 xlsx,所有值都寫成文字(編號開頭的 0、長數字原樣保留,`=` 開頭的值不會變成公式);超過 1,048,575 列時接著開新工作表(`Data 2`、`Data 3`…),每張都有表頭。寫完放到 `matrix.export-disk` 的 `exports/{id}.xlsx`。
 - **「我的匯出」**:`POST admin/user/exports` 列出自己在保留期限(`matrix.export-retention-days`)內的匯出(`id`、`title`、`status`:`queued` / `running` / `done` / `failed`、`row_count`、`create_time`);`GET admin/user/exports/{id}/download` 只下載自己的、已完成的那一筆,其餘一律 404(不走信封)。
 - **不用背景工作**:`matrix.export-queue` 設 `false`,匯出一律直接回資料;`admin/auth/profile` 的 `exports` 跟著是 `false`,前端據此隱藏「我的匯出」。
 - **宿主要做的**:佇列 worker 要在跑(用預設的連線與佇列);排程每天跑 `matrix:prune-exports`(見[註冊排程](#8-註冊排程如果要用訊息token-清理或大量匯出))。
@@ -695,7 +695,7 @@ controller 覆寫 `visibility()` 回傳一個套在查詢上的 closure(不限�
 
 #### 整筆唯讀
 
-有些資料到了某個狀態就不能再改(例如已過帳的單據)。controller 覆寫 `editable()`,依資料回答這一筆的表單能不能改,預設一律可以:
+有些資料到了某個狀態就不能再改(例如已結案的資料)。controller 覆寫 `editable()`,依資料回答這一筆的表單能不能改,預設一律可以:
 
 ```php
 protected function editable(Model $model): bool {
@@ -779,7 +779,7 @@ $guard = function (Model $model): void {
 
 #### 大表的選取欄位(關鍵字查詢)
 
-被參照的表很大(料品、客戶)時,不要讓 `_id` 欄位自動掛 `RelationOptions` 把整張表放進回應,改在 Definition 給 `LookupOptions`,指定被參照的 model 與要比對的欄位:
+被參照的表很大(上千列)時,不要讓 `_id` 欄位自動掛 `RelationOptions` 把整張表放進回應,改在 Definition 給 `LookupOptions`,指定被參照的 model 與要比對的欄位:
 
 ```php
 'item_id' => Definition::integer(options: new LookupOptions(Item::class, ['code', 'name'])),
@@ -788,10 +788,10 @@ $guard = function (Model $model): void {
 - **回應**:欄位的 `presentation` 是 `lookup`,另帶 `lookup`(資源前綴,搜尋時原樣送回當 `prefix`,只有這種欄位才有這個鍵);`options` 只帶目前的值(新增頁與清單篩選是空陣列,編輯頁是已選的那一筆,含已軟刪除的),清單只帶這一頁出現過的值;標題取被參照 model 的 metadata `title`。
 - **搜尋**:前端打 `admin/lookup/query`,body 是 `{ prefix, name, keyword }`(`prefix` 是欄位的 `lookup`,`name` 是欄位名稱),回應是選項清單(與 `options` 同構),預設最多 20 筆(建構子第三個參數),依比對欄位排序。比對是不分大小寫的部分比對(`ilike`,`%`、`_` 當一般字元);被參照 model 有上下架欄位時只找上架中的;空白關鍵字回傳排序最前面的幾筆。
 - **權限**:借用該資源的選單授權,有 `query`、`insert` 或 `update` 任一個就能搜尋;沒有就 403。欄位必須是該 model 的 Definition 宣告、而且選項來源是 `SearchableOptions`,否則 422 `name: in`。
-- **範圍**:查詢一律經過被參照 model 的 `query()`,它的 global scope(例如站台的公司範圍)照樣套用。存檔時另外檢查送來的值找得到(已軟刪除的也算),找不到回 422 `in`,所以不能用竄改的請求指到範圍外的資料。
+- **範圍**:查詢一律經過被參照 model 的 `query()`,它的 global scope(例如宿主依目前單位限制的範圍)照樣套用。存檔時另外檢查送來的值找得到(已軟刪除的也算),找不到回 422 `in`,所以不能用竄改的請求指到範圍外的資料。
 - **匯入、匯出、異動紀錄**:都不讀整張表。匯入以標題完全比對查 id(查不到或同名兩筆以上 → `in`),範本不帶下拉選單;匯出每遇到一個新的 id 查一次名稱(同一個 id 只查一次);異動紀錄只查這一頁出現過的 id。
 
-要自訂比對方式(例如再比對條碼表)就實作 `SearchableOptions`:`search()`、`find()`(依 id,`$trashed` 為 `true` 時含軟刪除)、`titled()`(依標題完全比對),`options()` 回空陣列即可。
+要自訂比對方式(例如再比對別名表)就實作 `SearchableOptions`:`search()`、`find()`(依 id,`$trashed` 為 `true` 時含軟刪除)、`titled()`(依標題完全比對),`options()` 回空陣列即可。
 
 #### 匯入
 
@@ -1776,7 +1776,7 @@ preference('locale', $member);  // 沒有請求的情境(例如寄訊息)要指�
 - **不分單位的欄位**(`base_user.group_ids`、`base_user.permissions`)在表單上是唯讀。
 - **新增帳號**必須帶 `units`,存檔後至少有一列在目前單位或它底下,否則回 `units: required`(否則帳號存好就從自己的清單消失);修改時把範圍內的列刪光也一樣。
 - **只能改單位指派的帳號**:帳號在範圍外還有單位,或在任何一個可用單位的權限多於自己時,修改帳號資料(含密碼)、刪除、停用雙因子驗證、撤銷 passkey 都回 403 `permission-denied`,只能改它在範圍內的單位。能改密碼或解除驗證就等於能用該帳號登入;刪除則會連帶刪掉別人管的指派。
-- **群組、群組的單位權限、單位樹**一律只有 ROOT 與 Admin 能改:這三個 model 的寫入與刪除事件直接擋下一般帳號(403 `permission-denied`),所以存檔、刪除、複製、排序、上下架、匯入都涵蓋。宿主在一般帳號的請求裡要寫入這三種資料時(例如新增門市時自動建立單位),目前會被擋下。
+- **群組、群組的單位權限、單位樹**一律只有 ROOT 與 Admin 能改:這三個 model 的寫入與刪除事件直接擋下一般帳號(403 `permission-denied`),所以存檔、刪除、複製、排序、上下架、匯入都涵蓋。宿主在一般帳號的請求裡要寫入這三種資料時(例如新增宿主自己的資料時自動建立單位),目前會被擋下。
 
 ### `api/common/page`
 
@@ -2010,7 +2010,7 @@ parameters:
 | **偏好資料(`*/preference/save`)沒有大小上限**:沒宣告的鍵照原樣存進 `base_preference.data`,不限鍵名與長度;`merge` 可以分多次請求累積,`post_max_size` 只擋單次請求。user、member、vendor 登入就能寫自己的那一筆 | 受影響的是那個身分自己(CRUD 每頁都讀整份偏好)與資料庫空間。要限制就 `$app->bind(PreferenceService::class, 子類別)`,覆寫 `save()` 先檢查合併後的大小再呼叫 `parent::save()` |
 | **圖片／檔案欄位(`DriveImage` / `DriveFile`)裡沒帶 `id` 的項目,後端原樣存入,不驗證** | 帶 `id` 的項目(剛從雲端硬碟選的)會查節點、檢查雲端硬碟權限、由後端產生 `path` 等資訊;沒帶 `id` 的是既有的值或 `admin/file/upload` 直接上傳的結果,`path`、`name`、`mime_type` 等照前端送來的存。有寫入權限的人因此能寫進不存在的 `path`(前台破圖)或偽造顯示用的資訊,但拿不到原本看不到的檔案——`api/files/{path}` 只服務公開檔與已被引用過的雲端硬碟檔 |
 | **`drive/*` 沒有選單節點,只掛 `user-api`**(比照 `admin/auth/passwd`、`admin/file/*`)——任何登入的後台 User 都能呼叫,不需要選單授權 | 節點層級的 owner/群組存取完全交給 `DrivePermissionService` 這一層把關,不是靠選單權限 |
-| **`manipulation-log/query`、`schedule/toggle`、`lookup/query` 同樣沒有專屬選單節點、只掛 `user-api`**,但跟上面兩列不同——這幾支端點呼叫時會依請求帶的 `prefix` 找出目標資料實際所屬的既有選單節點,動態呼叫 `AdminPermission::permits()` 檢查 `query`/`update` 權限,行為上等同「借用」該資料原本的選單授權,不是完全不設防 | `prefix` 必須是某個已掛載 `ActionRoutes::mount()` 的 CRUD 資源的路由前綴(如 `group`);對應不到就回 `unsupported-model`,對應得到但沒權限一律 403。`lookup/query` 有 `query`、`insert`、`update` 任一個權限就能用(見[大表的選取欄位](#大表的選取欄位關鍵字查詢))。`manipulation-log/query` 與 `schedule/toggle` 找資料時都經過該資源 controller 的 `scopedQuery()`(含 `visibility()` 與遞迴模型的根／子規則,見[資料可見範圍](#資料可見範圍)),範圍外回 404 `data-not-found`,所以 `schedule/toggle` 改不到看不到的帳號,也分辨不出帳號存不存在。`manipulation-log/query` 判斷時保留 model 自己的 global scope(例如站台的公司、門市範圍),只放寬軟刪除,所以範圍外的資料一律 404、軟刪除的資料照樣查得到歷程;查**已硬刪除**的資料時查不到列,改問 controller 的 `historyVisible(int $id)`:預設一律 `true`,`UserController` 依帳號階層判斷(Admin 查不到 Root、Regular 只查得到 Regular);判斷只拿得到 id,所以 `visibility()` 有範圍限制時也要一併覆寫它;稽核紀錄是依**資料表**存的,多個 model 共用同一張表時,也要在這裡排除不屬於自己的 id |
+| **`manipulation-log/query`、`schedule/toggle`、`lookup/query` 同樣沒有專屬選單節點、只掛 `user-api`**,但跟上面兩列不同——這幾支端點呼叫時會依請求帶的 `prefix` 找出目標資料實際所屬的既有選單節點,動態呼叫 `AdminPermission::permits()` 檢查 `query`/`update` 權限,行為上等同「借用」該資料原本的選單授權,不是完全不設防 | `prefix` 必須是某個已掛載 `ActionRoutes::mount()` 的 CRUD 資源的路由前綴(如 `group`);對應不到就回 `unsupported-model`,對應得到但沒權限一律 403。`lookup/query` 有 `query`、`insert`、`update` 任一個權限就能用(見[大表的選取欄位](#大表的選取欄位關鍵字查詢))。`manipulation-log/query` 與 `schedule/toggle` 找資料時都經過該資源 controller 的 `scopedQuery()`(含 `visibility()` 與遞迴模型的根／子規則,見[資料可見範圍](#資料可見範圍)),範圍外回 404 `data-not-found`,所以 `schedule/toggle` 改不到看不到的帳號,也分辨不出帳號存不存在。`manipulation-log/query` 判斷時保留 model 自己的 global scope(例如宿主依目前單位限制的範圍),只放寬軟刪除,所以範圍外的資料一律 404、軟刪除的資料照樣查得到歷程;查**已硬刪除**的資料時查不到列,改問 controller 的 `historyVisible()`:預設一律 `true`,`UserController` 依帳號階層判斷(Admin 查不到 Root、Regular 只查得到 Regular);判斷只拿得到 id,所以 `visibility()` 有範圍限制時也要一併覆寫它;稽核紀錄是依**資料表**存的,多個 model 共用同一張表時,也要在這裡排除不屬於自己的 id |
 | **`manipulation-log/query` 的回應帶一份 `options`**(欄位名 → 選項清單,與 CRUD `columns[].options` 同構),而且**含已被軟刪除的關聯**,那些選項的 `deleted` 是 `true`;**只含這一頁紀錄的 `before` / `after` 實際出現的欄位與值**(樹狀選項保留通往該值的上層節點),本頁沒出現值的欄位不會出現在 `options` 裡 | 歷史紀錄裡存的是 id,要翻得出名字就不能像表單那樣把軟刪除的關聯濾掉。只回本頁用得到的值,是為了不讓回應隨關聯表大小線性成長。CRUD 自己的 `new` / `{id}` / 清單 / 匯出維持原樣(只給沒刪除的),不受影響 |
 | **`drive/{id}/delete` 只軟刪除目標本身,不遞迴子項目**;但被刪節點底下**沒被動到**的子孫會變成整體不可操作——`DrivePermissionService::allowed()` 往上爬錨點時遇到已軟刪除的祖先就直接判定沒有權限,**`User::ROOT` 也不例外** | 這是刻意的設計:不用遞迴刪除/還原,單純靠「祖先鏈斷在已軟刪除的節點」讓整個子樹自然變成不可操作;`restore()` 也只還原目標本身,把祖先救回來,子孫的可操作性就自動恢復。**但「看不看得到」是另一回事**——`drive/trashed` 跟 `drive/{id}/path` 用的是 `visible()`,爬的時候會穿過軟刪除的祖先繼續找,所以子孫依然會出現在垃圾桶列表、路徑依然查得到,只是在祖先還原之前 `restore()` 會報 `permission-denied` |
 | **欄位 DSL 是開發者輸入**,識別字會被插值進 SQL | 絕對不要把使用者輸入拼進 `$lists` / `$updates` |
@@ -2064,7 +2064,7 @@ php artisan matrix:clear-resource-cache
 | **非 local disk(S3)的下載改成簽名網址的 302** | `drive-disk`、`file-*-disk` 設成 s3 時:公開檔與雲端硬碟檔都 302 到 `temporaryUrl()`,端點網址不變,權限檢查仍在簽名之前做,**簽名網址一發出就等於授權**。簽名以 5 分鐘為一個時段對齊:同一時段內網址相同、在時段結束後再有效 5 分鐘;302 帶 `Cache-Control: max-age`=時段剩餘秒數(公開檔 `public`,雲端硬碟檔 `private`)。雲端硬碟檔的檔名與型別改用簽名參數 `ResponseContentDisposition`/`ResponseContentType` 交給 S3,`X-Content-Type-Options: nosniff` 不會帶上;內嵌白名單外的型別一律 `attachment`。公開檔不帶這兩個參數,型別取自上傳時存進物件的 Content-Type。縮圖從 disk 讀原圖到記憶體、產生後寫回同一個 disk。宿主要自己安裝 `league/flysystem-aws-s3-v3`,套件不依賴它 |
 | **`Resources` 是 scoped** | queue worker 每個 Job、Octane 每個請求都會拿到新的實例,所以在資源後台改了 cfg(SMTP 主機/帳密、`interval` 等)或 i18n,下一個 Job／請求就生效,不必重啟。同一個 Job／請求之內讀到的則一直是開始時的值 |
 | 級聯刪除會逐筆取出實例再刪（為了稽核） | 成本隨子資料列數成長 |
-| **刪除前檢查哪些關聯,是從 model 的方法推斷的** | 凡是 public、沒有參數、回傳型別宣告為 `HasOne` / `HasMany` / `MorphOne` / `MorphMany` 的方法都算引用關聯,有資料就回 `data-in-use`(列在 `cascade()` 的除外,那些會一起刪)。只為查詢而存在、不代表擁有的關聯(例如以共用欄位查出的資料),在方法上標 `#[Unreferenced]`(`MatrixPlatform\Attributes\Unreferenced`)就不檢查。沒寫回傳型別的關聯、`BelongsToMany` 的樞紐表都**不檢查**,要擋就靠資料庫外鍵(擋下時回 `data-referenced`,不帶筆數)或刪除 guard |
+| **刪除前檢查哪些關聯,是從 model 的方法推斷的** | 凡是 public、沒有參數、回傳型別宣告為 `HasOne` / `HasMany` / `MorphOne` / `MorphMany` 的方法都算引用關聯,有資料就回 `data-in-use`(列在 `cascade()` 的除外,那些會一起刪)。只為查詢而存在、不代表擁有的關聯(例如以共用欄位查出的資料),在方法上標 `#[Unreferenced]`(`MatrixPlatform\Attributes\Unreferenced`)就不檢查。沒寫回傳型別的關聯、`BelongsToMany` 的樞紐表都**不檢查**,被 global scope 濾掉的資料也查不到,要擋就靠資料庫外鍵(擋下時回 `data-referenced`,不帶筆數)或刪除 guard |
 | **刪除前的參照檢查,最上層是每個關聯一次分組計數,關聯條件不能依賴 model 屬性** | 要刪的那幾筆共用同一個關聯查詢(以第一筆建立、`whereIn` 全部的鍵),所以 `hasMany(X::class)->where('type', $this->type)` 這種依各筆屬性加條件的關聯會算錯數量——可能讓仍被引用的資料被刪掉。常數條件與 global scope(含軟刪除)不受影響。查詢帶 limit / offset / group / having / union / join(例如 `latestOfMany()`)的關聯,以及級聯刪除底下的子層,仍逐筆 `count()` |
 | **級聯刪除的路徑可以在任何一層分岔** | `cascade(['children.a', 'children.b'])` 依共同前綴合併:每個 `children` 只走訪一次,`a`、`b` 兩種孫資料都先刪掉、都不擋刪除;沒列進去的關聯有資料仍回 `data-in-use` |
 

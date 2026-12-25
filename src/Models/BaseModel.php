@@ -85,8 +85,6 @@ abstract class BaseModel extends Model {
     }
 
     /**
-     * What the history may show of a snapshot; a model that holds secrets masks them here.
-     *
      * @param array<string, mixed> $snapshot
      * @return array<string, mixed>
      */

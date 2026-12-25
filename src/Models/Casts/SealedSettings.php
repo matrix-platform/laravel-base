@@ -8,9 +8,6 @@ use Illuminate\Database\Eloquent\Model;
 use MatrixPlatform\Support\Secrets;
 
 /**
- * A map of settings whose secrets are encrypted in the table. The model names the bundle that declares them, so what the
- * name comes from has to be set before the settings.
- *
  * @implements CastsAttributes<array<string, mixed>, array<string, mixed>>
  */
 class SealedSettings implements CastsAttributes, ComparesCastableAttributes {

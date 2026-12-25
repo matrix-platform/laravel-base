@@ -71,7 +71,6 @@ class DeleteService extends CrudService {
                 $model->delete();
             }
         } catch (QueryException $exception) {
-            // A reference the model declares no relation for, or one its scopes hide, is only known to the database.
             if ($exception->getCode() === self::FOREIGN_KEY_VIOLATION) {
                 error('data-referenced', 409);
             }
